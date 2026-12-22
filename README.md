@@ -2,11 +2,37 @@
 
 **When a Jira task slips, Still On asks who can save the date.**
 
-[Watch the film on YouTube](https://youtu.be/ii4ve230ZiE) (2:51). Its Jira screens are from a real Jira site.
+[Watch the film](https://youtu.be/ii4ve230ZiE) (2:51) · [Install it on your Jira site](https://developer.atlassian.com/console/install/54f414a8-60e3-48c9-8c0e-618c7dcc03c9?signature=AYABeGNTth2h6NKSfkAD0Wf4WRcAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBLGVfiKe%2BFPl5pYgD2An%2BnQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDAdp%2BNc0tlDPRHKV3QIBEIA76PBCNdaUFfTfahwcaifK4%2BY7ZtNBcjQvYxZfKvPHvRZuH%2FW799mv6lH5exzrjER37yDuOnZIa6adPHoAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgHTLf5IPpngHz64%2BCDsVVBiAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMe%2BArTHs4nXp7pW4AAgEQgDu94RUbD9MD%2FWm3rht%2Fq969eDa24rhp2MsatQ7%2F5Bh5zZ44pSWE%2F7JxmbTVaCfjcys4K1%2Fo3%2BZlIZWySgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAfxySNZQB7e0ouTspIQWZJ8AAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAy%2FaesQO6qAMyMx39ACARCAOyTRKCKJ5g858NwSd%2BuK60rxcYq0u%2BdQwqAfiXgDGe4FT8foFZkYhq3tyWFplEYULsrosc7yiieVG2XjAgAAAAAMAAAQAAAAAAAAAAAAAAAAACuVCADgatUR%2F3k7ROeizin%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADKNEOjmoh89419WW9fPSyfYKDvmQyU31tfh7SA%2BZRIxnrsudifow7KAd9cW9IN8AP7S1rLhcrFhenFbIHrpTIsIg8U%3D&product=jira) · [Try it in two minutes](#try-it-in-two-minutes)
 
-You promised a date. Then one task runs late, and somebody asks: "Is it still on?" Still On is a Jira app for that moment. It shows up to three ways to still make your date, with what each one costs and what people would give up. You pick one, and Still On asks only the people it affects, on their own Jira tasks. They can say yes, no, or "yes, if…". After a no, it keeps the other answers and looks for another way. Your dates in Jira change only after everyone in the plan has agreed and you press Save.
+## The problem
 
-Built on Atlassian Forge for [Codegeist 2026](https://codegeist2026.devpost.com). It runs on Atlassian, with no server of its own and no external addresses.
+You promised a date. Then one task runs late, and somebody asks: "Is it still on?"
+
+Jira shows you which task is late. It doesn't tell you who could win the days back, or what that would cost them. So you call everyone, one by one, and work out what each answer changes for the others. When somebody says no, you start again.
+
+## The solution
+
+Still On is a Jira app that does this with you. The pictures show the sample that comes with it: a kettle has to launch on 18 March, and the print shop is four days late.
+
+### 1. It shows what the delay does to your date
+
+### 2. It finds up to three ways to still make it
+
+You see what each one costs and what people would give up. You pick one.
+
+### 3. It asks only the people who can help
+
+Each of them gets one question on their own Jira task. They can say yes, no, or "yes, if…".
+
+### 4. After a no, nobody starts again
+
+Still On keeps the other answers and looks for another way. Here Mei said no, Jonas and Leo keep their yes, and only Tomas gets a new question.
+
+### 5. Jira changes only when everyone has agreed
+
+Until you save, your team sees the old dates. You can undo a save for seven days.
+
+Still On runs entirely on Atlassian Forge, with no server of its own and no external addresses. I built it for [Codegeist 2026](https://codegeist2026.devpost.com). [PRIVACY.md](PRIVACY.md) says what it stores.
 
 ## Try it in two minutes
 
@@ -35,7 +61,7 @@ An agent can't answer for a person and can't save to Jira. There is no tool for 
 npm ci && npx vitest run tests/forge/ai-limits.test.ts
 ```
 
-[`skills/`](skills/README.md) has an open skill file for Claude Code, Claude, Codex and Cursor, and the steps to connect. In a trial on the sample, Claude Sonnet 5.6 got 21 requests, twice each, and Opus judged the answers without knowing which version it was reading. With the first four tools, 30 of 42 answers were good. With the five tools and the skill, all 42 were. Five of the requests were written for what the new version added. The five tools without the skill had 40. Every judgement is in [`tests/agents/results.json`](tests/agents/results.json), and you can run the trial again with [`tests/agents/trial.ts`](tests/agents/trial.ts).
+[`skills/`](skills/README.md) has an open skill file for Claude Code, Claude, Codex and Cursor, and the steps to connect. In a trial on the sample, Claude Sonnet 5.6 got 21 requests, twice each, and Opus judged the answers without knowing which version it was reading. An earlier version with four tools gave 30 good answers out of 42. The five tools gave 40, and with the skill all 42 were good. Five of the requests were written for what the new version added. Every judgement is in [`tests/agents/results.json`](tests/agents/results.json), and you can run the trial again with [`tests/agents/trial.ts`](tests/agents/trial.ts).
 
 ## How it finds a plan
 
