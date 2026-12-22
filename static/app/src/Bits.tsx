@@ -1,4 +1,4 @@
-/** Small parts around the designer's screens. They use the designer's own colours and classes, and wait for the designer's version. */
+/** Small parts around the main screens, in the same colours and classes. */
 import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { Call } from './look/core';
 

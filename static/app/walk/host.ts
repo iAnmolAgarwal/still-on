@@ -29,7 +29,7 @@ export interface Shown { page: Page; app: Frame; went: string[]; heights(): Prom
 
 const shell = () => {
   if (process.env.CHROME) return process.env.CHROME;
-  const at = join(homedir(), 'codegeist/capture/browsers'), dir = existsSync(at) && readdirSync(at).find((d) => d.startsWith('chromium_headless_shell'));
+  const at = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), 'Library/Caches/ms-playwright'), dir = existsSync(at) && readdirSync(at).find((d) => d.startsWith('chromium_headless_shell'));
   if (!dir) throw new Error('Set CHROME to a headless Chromium.');
   const inner = readdirSync(join(at, dir)).find((d) => d.startsWith('chrome-headless-shell'))!;
   return join(at, dir, inner, 'chrome-headless-shell');
@@ -67,7 +67,7 @@ export async function host() {
       if (here.look === 'light' && localStorage.getItem('still-on:look') === null) localStorage.setItem('still-on:look', 'light');
       document.addEventListener('securitypolicyviolation', (e) => { console.error(`refused by the security policy: ${e.violatedDirective} ${e.blockedURI} ${e.sample}`); });
       w.__bridge = { callBridge: async (what: string, data: any) => {
-        if (what === 'getContext') return { accountId: here.person, siteUrl: 'https://one.atlassian.net', locale: 'en-US', moduleKey: here.task ? 'still-on-task' : 'still-on-page', extension: { type: here.task ? 'jira:issueContext' : 'jira:projectPage', project: { key: here.project }, ...(here.task ? { issue: { key: here.task } } : {}), location: `https://one.atlassian.net/jira/apps/x${here.launch ? `?launch=${here.launch}` : ''}` } };
+        if (what === 'getContext') return { accountId: here.person, siteUrl: 'https://example.atlassian.net', locale: 'en-US', moduleKey: here.task ? 'still-on-task' : 'still-on-page', extension: { type: here.task ? 'jira:issueContext' : 'jira:projectPage', project: { key: here.project }, ...(here.task ? { issue: { key: here.task } } : {}), location: `https://one.atlassian.net/jira/apps/x${here.launch ? `?launch=${here.launch}` : ''}` } };
         if (what === 'navigate') return w.stillOnWent(data.url, data.type);
         if (what !== 'invoke') throw new Error(`The made-up bridge doesn't know ${what}.`);
         const r = await w.stillOnInvoke(data.functionKey, data.payload, here);

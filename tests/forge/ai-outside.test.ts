@@ -1,6 +1,7 @@
 /** An agent outside Jira: no project is open, replies are chained, and somebody asks "what if?". */
 import { describe, expect, it } from 'vitest';
 import * as ai from '../../src/ai';
+import { handle } from '../../src/calls';
 import { allAgree, asking, launch, ok, problem, say } from './launch';
 
 const slip = { task: 'print brochures', workingDaysLate: 2 };
@@ -197,5 +198,26 @@ describe('"What if somebody says no?"', () => {
     expect(await ai.whatIf(outside(l), slip)).toMatchObject({ ok: false, problem: expect.stringContaining('whose no') });
     expect(await ai.whatIf(outside(l), { person: 'Ben' })).toMatchObject({ ok: false, next: expect.stringContaining('Do not guess') });
     expect(await ai.whatIf(outside(l), { ...slip, change: 'nothing' })).toMatchObject({ ok: false, problem: 'None of the listed repairs has a change with that id.' });
+  });
+});
+
+describe('A late task that this person cannot see', () => {
+  it('stays unnamed in every answer, before and while people are asked', async () => {
+    const l = await launch();
+    l.jira.get('KET-1').hiddenFrom = new Set(['dan']);
+    const everything = async () => {
+      const dan = outside(l, 'dan'), all: any[] = [await ai.readRescue(dan, {}), await ai.checkSlip(dan, slip), await ai.listRepairs(dan, slip)];
+      for (const person of ['Ben', 'Cara', 'Anna', 'Dan']) all.push(await ai.whatIf(dan, { person }), await ai.whatIf(dan, { ...slip, person }));
+      return [...all, await ok('readPlan', l.as('dan'), { plan: l.plan }), await handle('whatIf', l.as('dan'), { plan: l.plan })];
+    };
+    const before = JSON.stringify(await everything());
+    const rescue = await asking(l);
+    const during = JSON.stringify(await everything());
+    expect((await ai.whatIf(outside(l), { person: 'Ben' }) as any).taskKey).toBe('KET-1');
+    await allAgree(l, rescue);
+    const after = JSON.stringify(await everything());
+    for (const said of [before, during, after]) expect(said).not.toMatch(/KET-1\b|Design brochures/);
+    expect(during).toContain("a task this person can't see is 2 working days late");
+    expect(during).toContain('incomplete');
   });
 });

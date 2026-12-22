@@ -33,11 +33,11 @@ An agent can't answer for a person and can't save to Jira. There is no tool for 
 npm ci && npx vitest run tests/forge/ai-limits.test.ts
 ```
 
-[`skills/`](skills/README.md) has an open skill file for Claude Code, Claude, Codex and Cursor, and the steps to connect. In a trial on the sample, Claude Sonnet 5.6 got 21 requests, twice each, and Opus judged the answers without knowing which version it was reading. With the first four tools, 30 of 42 answers were good. With the five tools and the skill, all 42 were. Five of the requests were written for what the new version added. You can run it again with [`tests/agents/trial.ts`](tests/agents/trial.ts).
+[`skills/`](skills/README.md) has an open skill file for Claude Code, Claude, Codex and Cursor, and the steps to connect. In a trial on the sample, Claude Sonnet 5.6 got 21 requests, twice each, and Opus judged the answers without knowing which version it was reading. With the first four tools, 30 of 42 answers were good. With the five tools and the skill, all 42 were. Five of the requests were written for what the new version added. The five tools without the skill had 40. Every judgement is in [`tests/agents/results.json`](tests/agents/results.json), and you can run the trial again with [`tests/agents/trial.ts`](tests/agents/trial.ts).
 
 ## How it finds a plan
 
-No AI model calculates anything. `core/` is a search over the changes that people have written down: a shorter task, a skipped one, a handover, an overlap, or a task that moves to a later day. It looks for the plan that hurts people least, proves that the result is right, and says so honestly if no plan makes the date. The rules are in [docs/ENGINE.md](docs/ENGINE.md). A slower, separate program tries every combination, and the tests compare the two on 6,500 random plans.
+No AI model calculates anything. `core/` is a search over the changes that people have written down: a shorter task, a skipped one, a handover, an overlap, or a task that moves to a later day. It looks for the plan that hurts people least, proves that the result is right, and says so honestly if no plan makes the date. The rules are in [docs/ENGINE.md](docs/ENGINE.md). The tests compare it with a slower, separate program on 6,500 random plans. For each plan that misses its date, that program tries every combination.
 
 ## The code
 
@@ -62,4 +62,4 @@ It counts Monday to Friday and doesn't know about holidays. It is in English onl
 
 ## Licence
 
-The skill in `skills/` is open source under the MIT licence. Copyright for everything else stays with the author.
+The skill in `skills/` is open source under the MIT licence. The font SN Pro comes under the [SIL Open Font License](static/app/src/look/dash/fonts/SN-Pro-OFL.txt). Copyright for everything else stays with the author.

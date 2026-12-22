@@ -215,7 +215,7 @@ const whatIf: Handler<'whatIf'> = async (caller, asked) => {
   const result = now && !refused.length ? now : inWords(view, () => solve(plan, slips, options, then));
   const show = hider(view, every);
   const next = pick(result, before);
-  return { slip, refused: refused.filter((r) => show.options(every).some((o) => o.id === r.option)), before: before && show.repair(before), then: next && show.repair(next), listed: listed.some((r) => r.id === next?.id), result: show.result(result), options: show.options(every), ...incompleteNote(view) };
+  return { slip: view.visible.has(slip.task) ? slip : { task: '', days: slip.days }, refused: refused.filter((r) => show.options(every).some((o) => o.id === r.option)), before: before && show.repair(before), then: next && show.repair(next), listed: listed.some((r) => r.id === next?.id), result: show.result(result), options: show.options(every), ...incompleteNote(view) };
 };
 
 /** More projects than this would take longer than an agent waits. */

@@ -314,7 +314,7 @@ export async function whatIf(who: Caller, asked: any): Promise<Said> {
   if (!reply.ok) return failed(reply.problem);
   const { refused, before, then, listed, result, options, slip } = reply.data;
   const once = { onlyCalculated: 'Nobody was asked, no answer was stored and nothing changed in Jira.' };
-  const base = { ok: true as const, ...head(found), taskKey: slip.task, workingDaysLate: slip.days, peopleAlreadyAsked: !!rescue };
+  const base = { ok: true as const, ...head(found), ...(slip.task ? { taskKey: slip.task } : {}), workingDaysLate: slip.days, peopleAlreadyAsked: !!rescue };
   const whose = person ? names.person(person) : refused[0] ? names.person(refused[0].person) : 'anybody';
   const given = rescue && person ? rescue.answers.filter((a) => a.person === person).map((a) => answerText(a, rescue, everyOption(rescue), names)) : [];
   const soFar = given.length ? { answerSoFar: given } : {};

@@ -1,6 +1,6 @@
 /**
  * Answers the calls in core/api.ts from memory, with the real engine doing every calculation. It follows the rules of
- * the Forge functions in planb/src: agreed dates, answers that lapse when a task changes, saves that are all or nothing.
+ * the Forge functions in src: agreed dates, answers that lapse when a task changes, saves that are all or nothing.
  */
 import {
   addWorkingDays, agreement, PlanError, repair, sampleLaunch, suggestOptions, tidyPlan, workingDaysBetween,

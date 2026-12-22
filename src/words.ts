@@ -15,7 +15,8 @@ export function namesFrom(plan: Pick<Plan, 'tasks' | 'people'>): Names {
   const tasks = new Map(plan.tasks.map((t) => [t.id, clean(t.title, 80)]));
   const people = new Map(plan.people.map((p: Person) => [p.id, clean(p.name, 60)]));
   return {
-    task: (id) => (tasks.has(id) ? `${id} "${tasks.get(id)}"` : id),
+    // An empty id stands for a task that was taken out because the person can't see it.
+    task: (id) => (tasks.has(id) ? `${id} "${tasks.get(id)}"` : id || "a task this person can't see"),
     title: (id) => (tasks.has(id) ? `"${tasks.get(id)}"` : 'this task'),
     person: (id) => (id ? people.get(id) ?? 'someone' : 'nobody'),
   };
