@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
 import type { Site } from './fake';
-import { allAgree, asking, launch, ok, problem, type Launch } from './launch';
+import { allAgree, asking, launch, ok, problem, say, type Launch } from './launch';
 
 const SECRET = /SEC|merger/i;
 /** A secret merger is as late as the brochures, and has to be signed before the boxes are packed. So a repair needs both. */
@@ -12,6 +12,7 @@ const secret = ({ jira }: Site) => {
   jira.links.push({ id: '71', blocker: 'KET-1', blocked: 'SEC-9' }, { id: '72', blocker: 'SEC-9', blocked: 'KET-3' });
 };
 const faster = { task: 'SEC-9', change: { kind: 'shorten' as const, task: 'SEC-9', days: 2 }, hurt: 1 as const, loses: 'Lawyers work late' };
+const now = async (l: Launch, person = 'boss') => (await ok('readPlan', l.as(person), { plan: l.plan })).rescue!;
 
 it('does not show hidden changes to somebody who repeats a finished save, and does not work for them', async () => {
   const l = await launch(secret);
@@ -83,5 +84,15 @@ describe('keys and titles of hidden tasks', () => {
     const { conflicts } = await ok('preview', l.as('dan'), { rescue: rescue.id });
     expect(conflicts).toContainEqual({ task: 'KET-3', field: 'link', expected: 'KET-2', now: null });
     expect(JSON.stringify(conflicts)).not.toMatch(SECRET);
+  });
+
+  it('stay out of the log when an offer depends on them', async () => {
+    const l = await launch(secret);
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    const sign = await ok('recordOption', l.as('boss'), faster);
+    const rescue = await asking(l);
+    await say(l, rescue, 'ben', l.options.print.id, { verdict: 'counter', reason: 'One day', offer: { change: { kind: 'shorten', task: 'KET-2', days: 1 }, hurt: 1, loses: '', onlyWith: [sign.id] } });
+    expect(JSON.stringify((await now(l)).log)).toMatch(SECRET);
+    expect(JSON.stringify(await ok('readPlan', l.as('dan'), { plan: l.plan }))).not.toMatch(SECRET);
   });
 });

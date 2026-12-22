@@ -341,10 +341,12 @@ const answer: Handler<'answer'> = async (caller, asked) => {
   const option = every.find((o) => o.id === given.option)!;
   const what = changeText(option.change, names);
   const text = { yes: `Yes: ${what}.`, no: `No: ${what}.${given.verdict === 'no' ? ` "${given.reason}"` : ''}`, counter: given.verdict === 'counter' ? `Instead of "${what}", offered: ${changeText(given.offer.change, names)}${given.offer.onlyWith ? `, but only if ${given.offer.onlyWith.map((id) => changeText(every.find((o) => o.id === id)!.change, names)).join(' and ')}` : ''}.${given.reason ? ` "${given.reason}"` : ''}` : '' }[given.verdict];
+  // Every task the sentence names, so it is kept from people who can't see one of them.
+  const about = [option, ...(given.verdict === 'counter' ? [given.offer, ...every.filter((o) => given.offer.onlyWith?.includes(o.id))] : [])].flatMap((o) => tasksIn(o.change));
   const answered: RescueRecord = repeated && current === record ? current : {
     ...current,
     answers: [...current.answers.filter((a) => !(a.option === given.option && a.person === given.person)), given],
-    log: [...current.log, { at, who: given.person, tasks: tasksIn(option.change), text }],
+    log: [...current.log, { at, who: given.person, tasks: about, text }],
   };
   const { record: next, result } = inWords(view, () => recalculate(answered, view, plan, at));
   const written = repeated && current === record ? record : await askPeople(caller, plan, await advance(caller, view, next));
