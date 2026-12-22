@@ -364,7 +364,9 @@ const save: Handler<'save'> = async (caller, asked) => {
   // The same save again: it is done, so only what is missing afterwards (comments, the page) is finished.
   if (record.stage === 'saved' && (record.askedWith === asked.version || record.version === asked.version)) return finishSave(caller, view, record, true);
   if (busy) throw stop('bad-input', 'This is being saved right now. Give it a few seconds, then reload.');
-  if (!record.busy) checkVersion();
+  // Somebody who never got the reply about a failed save presses the same button again. Nothing changed for them.
+  const retry = record.failed?.version === record.version && record.failed.askedWith === asked.version;
+  if (!record.busy && !retry) checkVersion();
   if (record.stage !== 'agreed') {
     const names = namesFrom(toPlan(view));
     throw stop('bad-input', record.chosen ? `Not everybody has agreed yet. Still to answer: ${show.repair(record.chosen).toAsk.map((p) => names.person(p)).join(', ')}.` : 'There is no agreed plan to save.');
@@ -390,13 +392,13 @@ const save: Handler<'save'> = async (caller, asked) => {
   mine = await advance(caller, view, { ...record, edits, busy: { what: 'save', at: world.now().getTime() }, askedWith: record.busy ? record.askedWith! : asked.version });
   const done = await writeAll(caller, edits);
   if (!done.ok) {
-    const { busy: _, askedWith: __, ...rest } = mine;
+    const { busy: _, askedWith, ...rest } = mine;
     const names = namesFrom(toPlan(view));
     const leftText = done.left.length ? ` Still On could not put everything back. Please check: ${done.left.map((e) => `${e.task} (${editText(e, names)})`).join('; ')}.` : ' Everything Still On had already changed was put back.';
     const text = done.why.code === 'conflict' && !done.left.length ? done.why.text : `${done.why.text}${leftText}`;
     // Known as ours from now on, so the next save finishes the job instead of blaming somebody for a change.
     if (done.left.length) await writePlanRecord(world.store, { ...view.record, owed: done.left });
-    const failed = await advance(caller, view, { ...rest, edits: [], log: [...mine.log, { at, who: 'plan-b', tasks: done.left.map((e) => e.task), text: `Saving stopped. ${text}` }] });
+    const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: done.left.map((e) => e.task), text: `Saving stopped. ${text}` }] });
     throw new Stop({ ...done.why, text, ...(done.left.length ? { left: done.left as JiraEdit[] } : {}), latest: hider(view, everyOption(failed)).rescue(failed) } as Problem);
   }
   const { busy: _, ...rest } = mine;

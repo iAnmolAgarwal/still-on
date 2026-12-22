@@ -175,6 +175,14 @@ describe('a save that fails halfway', () => {
   });
 });
 
+it('saves on the second press when the reply about the failed first one got lost', async () => {
+  const { l, rescue, asked } = await agreedOnMore();
+  l.jira.fail(isPut(), { status: 500 }, 99);
+  await problem('save', l.as('boss'), asked);
+  l.jira.heal();
+  expect((await ok('save', l.as('boss'), asked)).rescue).toMatchObject({ stage: 'saved', answers: rescue.answers });
+});
+
 describe('the same save again', () => {
   it('writes nothing twice: no dates, no comments, no page', async () => {
     const { l, asked } = await agreed();

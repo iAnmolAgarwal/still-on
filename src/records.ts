@@ -76,6 +76,8 @@ export interface RescueRecord extends Omit<Rescue, 'log'> {
   busy?: { what: 'save' | 'undo'; at: number };
   /** The version the last save or undo was asked with, so a repeated request is recognised and not done twice. */
   askedWith?: number;
+  /** The last save failed and nothing else happened since. Asking with its version again means: try again. */
+  failed?: { askedWith: number; version: number };
 }
 
 export const planKey = (id: string) => `plan:${id}`;
