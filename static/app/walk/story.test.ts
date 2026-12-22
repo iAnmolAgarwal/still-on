@@ -72,7 +72,8 @@ describe('the sample launch, from an empty project', () => {
     await picture(s, '41 Asked');
   });
   it('takes a yes, a yes with a condition, and two more', async () => {
-    await says(s, 'Jonas'); await says(s, 'Priya', 'if');
+    await s.app.locator('.demo .btn', { hasText: 'Jonas' }).click(); expect(await text(s, 'dialog')).toMatch(/How Send the kettles by express van\. What it takes It costs €640\./); await picture(s, '53 Answer as Jonas'); await reply(s, 'dialog', 'yes'); await s.app.locator('dialog').waitFor({ state: 'detached' });
+    await says(s, 'Priya', 'if');
     expect(await sign(s, 'Priya')).toMatch(/\bif\b/); expect(await row(s, 'Priya')).toMatch(/Mei/); expect(await sign(s, 'Mei')).toMatch(/waiting/);
     expect(await lateDate(s)).toBe('Tue 2 February');
     await picture(s, '42 A condition');
@@ -80,6 +81,12 @@ describe('the sample launch, from an empty project', () => {
     expect(await lateDate(s)).toBe('Fri 29 January');
     await picture(s, '43 Agreed');
     expect(j.jira.snapshot()).toEqual(before);
+  });
+  it('can drop the agreed plan after one question, and ask again', async () => {
+    const link = s.app.locator('.next p .btn');
+    await link.first().click(); await sees(s, /Do you want to drop this plan\?/); await picture(s, '52 Dropping the agreed plan'); await link.last().click(); await at.agreed(s);
+    await link.first().click(); await link.first().click(); await at.plans(s); expect(j.jira.snapshot()).toEqual(before);
+    await next(s); await at.asked(s); for (const p of ['Jonas', 'Priya', 'Leo']) await says(s, p); await at.agreed(s);
   });
   it('saves to Jira', async () => {
     await next(s); await at.saved(s);
@@ -251,7 +258,8 @@ describe('when something is in the way', () => {
     const j = jira((x) => { x.jira.projects.get('KET')!.cant = new Map([['boss', new Set(['DELETE_ISSUES'])]]); }), s = await show(j, {}, { wait: 300 });
     await at.start(s); await sees(s, /You can’t delete tasks in this project/); await picture(s, '21 Nobody may delete tasks');
     await press(s, 'Try it with a sample launch'); await sees(s, 'Your sample launch is on its way.'); expect(await text(s)).toMatch(/can’t delete tasks/); expect(await text(s)).not.toMatch(/You can remove them again/); await at.plans(s);
-    await press(s, 'Remove the sample'); await at.start(s); await sees(s, /The sample is gone from Still On, but 28 sample tasks stay in Jira/); await picture(s, '22 Removed, but the tasks stay');
+    await press(s, 'Remove the sample'); await sees(s, /Do you want to remove the sample from Still On anyway/); await picture(s, '23 Before removing'); await press(s, 'Keep it'); expect(j.calls).not.toContain('removeSample');
+    await press(s, 'Remove the sample'); await press(s, 'Remove it'); await at.start(s); await sees(s, /The sample is gone from Still On, but 28 sample tasks stay in Jira/); await picture(s, '22 Removed, but the tasks stay');
     await addSample(s); await s.close();
   });
   it('part of the plan is hidden: it says so, and shows no trace of it', async () => {

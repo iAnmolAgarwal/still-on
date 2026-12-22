@@ -6,7 +6,7 @@ import { addSample, Desk, removeSample, shelf, type Opened } from './flow';
 import { agreement, applyAnswers, type Answer, type Call, type Problem, type Rescue, type Setup } from './look/core';
 import { AnswerForm } from './look/dash/AnswerForm';
 import { Dashboard } from './look/dash/Dashboard';
-import { curly, dayMonth, digits } from './look/dash/say';
+import { curly, dayMonth, digits, together } from './look/dash/say';
 import { Failed, Loading, Partial } from './look/dash/States';
 import { Button, Sheet } from './look/dash/ui';
 import { firstTry, question, rows } from './look/story';
@@ -22,11 +22,11 @@ const leftAlone = (tasks: string[], names: Names) => `Somebody changed ${list(ta
 
 export function Page({ backend: raw }: { backend: Backend }) {
   const [screen, show] = useState<Screen>({ at: 'loading' }), [setup, setSetup] = useState<Setup | null>(null), [plan, setPlan] = useState<string | null>(null);
-  const [pending, setPending] = useState<Call | null>(null), [note, setNote] = useState<string | null>(null), [rescue, setRescue] = useState<Rescue | null>(null), [round, setRound] = useState(0), [asked, setAsked] = useState(false);
+  const [pending, setPending] = useState<Call | null>(null), [note, setNote] = useState<string | null>(null), [rescue, setRescue] = useState<Rescue | null>(null), [round, setRound] = useState(0), [asked, setAsked] = useState(false), [leaving, setLeaving] = useState(false);
   const backend = useMemo<Backend>(() => ({ ...raw, call: watched(raw.call, setPending) }), [raw]);
   const [kept, setKept] = useState<string[]>([]);
   const desk = useMemo(() => new Desk(backend, shelf(() => sessionStorage), { rescue: setRescue, kept: setKept }), [backend]);
-  const put = (s: Screen) => { setRound((n) => n + 1); setAsked(false); show(s); };
+  const put = (s: Screen) => { setRound((n) => n + 1); setAsked(false); setLeaving(false); show(s); };
 
   const open = useCallback(async (id: string, demo: boolean, fresh = false) => {
     put({ at: 'loading' }); setPlan(id); setKept([]); remembered.set(id);
@@ -58,12 +58,14 @@ export function Page({ backend: raw }: { backend: Backend }) {
   };
 
   const here = setup?.plans.find((p) => p.id === plan), demo = !!here?.demo, canEdit = !!setup?.canEdit;
-  const more = setup && plan && (
-    <nav className="more" aria-label="More">
+  // Somebody who can't delete tasks hears it before they remove the sample, not only after.
+  const more = setup && plan && (leaving && setup.cantRemove
+    ? <div className="more"><p role="status">{curly(setup.cantRemove)} Do you want to remove the sample from Still On anyway? <Button kind="link" onClick={() => void remove()}>Remove it</Button> <Button kind="link" onClick={() => setLeaving(false)}>Keep it</Button></p></div>
+    : <nav className="more" aria-label="More">
       {setup.plans.length > 1 && <label>Date <select value={plan} onChange={(e) => { const p = setup.plans.find((x) => x.id === e.target.value)!; setNote(null); void open(p.id, p.demo); }}>{setup.plans.map((p) => <option key={p.id} value={p.id}>{p.title}, {shortDay(p.date)}</option>)}</select></label>}
       {rescue?.stage === 'saved' && <Button kind="link" onClick={() => void open(plan, demo, true)}>Look at another delay</Button>}
       {canEdit && <Button kind="link" onClick={() => put({ at: 'own' })}>Watch another date</Button>}
-      {canEdit && setup.plans.some((p) => p.demo) && <Button kind="link" onClick={() => void remove()}>Remove the sample</Button>}
+      {canEdit && setup.plans.some((p) => p.demo) && <Button kind="link" onClick={() => { if (setup.cantRemove) setLeaving(true); else void remove(); }}>Remove the sample</Button>}
     </nav>);
   const notes = note && <p className="around" role="status">{curly(note)}</p>;
   const frame = (body: React.ReactNode) => <><Waiting call={pending} />{notes}{body}{more}</>;
@@ -109,7 +111,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
     const again = r.ok ? null : await desk.call('readPlan', { plan: read.plan.id });
     put({ at: 'dashboard', read: { ...(again?.ok ? again.data : read), rescue: now }, slip: now.slip });
   };
-  const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && curly(digits(`${mineAsked.say} ${mineAsked.key}`));
+  const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && together(curly(digits(`${mineAsked.say} ${mineAsked.key}`)));
   const broken = read.incomplete ? <Partial text={read.incomplete} /> : <Failed text="Something in this plan is unusual, so Still On can’t draw it." again={() => void begin(read.plan.id)} />;
   return (
     <>
