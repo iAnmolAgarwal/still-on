@@ -1,7 +1,7 @@
 import type { Change, Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } from '../core/types';
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
-import type { Caller } from './ports';
+import { once, type Caller } from './ports';
 import { addTo, plansWatching, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
 import { same } from './same';
 import { JiraRefused, stop } from './trouble';
@@ -180,7 +180,7 @@ export async function openPlan(caller: Caller, id: unknown, rescue?: RescueRecor
   if (!record) throw noPlan();
   return look(caller, record, rescue ?? (await readCurrent(caller.world.store, record.id)), insideOnly);
 }
-export const openPlanInside = (caller: Caller, id: unknown): Promise<View> => openPlan(caller, id, undefined, true);
+export const openPlanInside = (caller: Caller, id: unknown): Promise<View> => once(caller, `plan:${id}`, () => openPlan(caller, id, undefined, true));
 
 /** The same reading as the core's `tidyPlan`: one date is a one-day task, swapped dates are read the other way round. */
 export function datesOf(task: Seen): { start: Day; end: Day } | null {

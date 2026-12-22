@@ -7,7 +7,7 @@ import { hider, INCOMPLETE, tasksIn } from './hide';
 import { ask, fetchTasks, few, lacking, myPermissions, searchTasks, type Seen } from './jira';
 import { recordPage } from './page';
 import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, watchProjects, wholeProject, type View } from './plan';
-import { path, type Caller } from './ports';
+import { once, path, type Caller } from './ports';
 import { same } from './same';
 import { addSample, removeSample } from './sample';
 import {
@@ -34,8 +34,8 @@ const plays = (view: View) => view.record.sample && view.may.has('EDIT_ISSUES');
 /** Written-down options first, then questions worth asking that come from history. */
 async function optionsFor(caller: Caller, view: View, plan: Plan, slips: Slip[] = []): Promise<Option[]> {
   const [recorded, history] = await Promise.all([
-    readOptions(caller.world.store, plan.tasks.filter((t) => t.status !== 'done').map((t) => t.id)),
-    readHistory(caller, view),
+    once(caller, `options:${plan.id}`, () => readOptions(caller.world.store, plan.tasks.filter((t) => t.status !== 'done').map((t) => t.id))),
+    once(caller, `history:${plan.id}`, () => readHistory(caller, view)),
   ]);
   const inPlan = new Set(plan.tasks.map((t) => t.id));
   // Tasks change hands. The one to ask is whoever has the task now, not whoever had it when this was written down.
@@ -693,7 +693,8 @@ export const callNames = Object.keys(handlers) as Call[];
 /** An AI may look, calculate and start the asking. Answering for a person and changing Jira are not on this list. */
 const FOR_AI: ReadonlySet<Call> = new Set<Call>(['setup', 'readPlan', 'tryslip', 'startRescue', 'preview']);
 
-export async function handle<C extends Call>(call: C, caller: Caller, asked: Api[C]['ask']): Promise<Reply<Api[C]['reply']>> {
+export async function handle<C extends Call>(call: C, who: Caller, asked: Api[C]['ask']): Promise<Reply<Api[C]['reply']>> {
+  const caller = who.once ? who : { ...who, once: new Map() };
   try {
     if (caller.via === 'ai' && !FOR_AI.has(call)) throw stop('not-allowed', 'An AI can\'t do this. People answer for themselves and save in Jira, on the Still On page or in the task panel.');
     return { ok: true, data: await handlers[call](caller, asked ?? {}) };

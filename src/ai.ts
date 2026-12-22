@@ -51,8 +51,9 @@ function findTask(plan: Plan, wanted: string): { id: string } | Said {
   return { ok: false, problem: match.length ? 'More than one open task fits.' : 'No open task in this plan fits.', next: 'Ask the person which one is late and pass its key as task. The open tasks are in choices.', note: TYPED_BY_PEOPLE, choices };
 }
 
-type Calculated = Found & { task: string; days: number; reply: Api['tryslip']['reply']; names: Names };
-async function calculate(caller: Caller, asked: any): Promise<Said | Calculated> {
+type Late = Found & { task: string; days: number; names: Names };
+/** Which plan, which task, and how late. */
+async function locate(caller: Caller, asked: any): Promise<Said | Late> {
   const found = await findPlan(caller, text(asked.plan));
   if (isSaid(found)) return found;
   const { plan, noticed } = found.ready;
@@ -62,14 +63,22 @@ async function calculate(caller: Caller, asked: any): Promise<Said | Calculated>
   if (isSaid(task)) return task;
   const days = asked.workingDaysLate === undefined || asked.workingDaysLate === null || asked.workingDaysLate === '' ? noticed.find((s) => s.task === task.id)?.days : Number(asked.workingDaysLate);
   if (!days || !Number.isInteger(days) || days < 1) return { ok: false, problem: `It is not known how late ${task.id} is.`, next: 'Ask the person for the number of working days, then pass it as workingDaysLate. Do not guess.' };
-  const reply = await handle('tryslip', caller, { plan: found.plan, slip: { task: task.id, days } });
-  return reply.ok ? { ...found, task: task.id, days, reply: reply.data, names: namesFrom(plan) } : failed(reply.problem);
+  return { ...found, task: task.id, days, names: namesFrom(plan) };
 }
+type Calculated = Late & { reply: Api['tryslip']['reply'] };
+async function calculate(caller: Caller, asked: any): Promise<Said | Calculated> {
+  const late = await locate(caller, asked);
+  if (isSaid(late)) return late;
+  const reply = await handle('tryslip', caller, { plan: late.plan, slip: { task: late.task, days: late.days } });
+  return reply.ok ? { ...late, reply: reply.data } : failed(reply.problem);
+}
+/** An agent's question takes several calls. They share what they read, so the plan is loaded once. */
+const oneLoad = (caller: Caller): Caller => ({ ...caller, once: new Map() });
 const head = (c: { plan: string; ready: Found['ready'] }) => ({ note: TYPED_BY_PEOPLE, plan: c.plan, planTitle: clean(c.ready.plan.title, 80), dateToKeep: c.ready.plan.goal.date, ...(c.ready.incomplete ? { warning: c.ready.incomplete } : {}) });
 
 /** Is the date still safe? */
 export async function checkSlip(caller: Caller, asked: any): Promise<Said> {
-  const c = await calculate(caller, asked);
+  const c = await calculate(oneLoad(caller), asked);
   if (isSaid(c)) return c;
   const { result } = c.reply;
   const base = { ok: true as const, ...head(c), lateTask: c.names.task(c.task), workingDaysLate: c.days };
@@ -97,7 +106,7 @@ const describe = (repair: Repair, options: Option[], names: Names, currency?: st
 
 /** The ways to still make the date, with what each one costs. */
 export async function listRepairs(caller: Caller, asked: any): Promise<Said> {
-  const c = await calculate(caller, asked);
+  const c = await calculate(oneLoad(caller), asked);
   if (isSaid(c)) return c;
   const { result, options, displaced } = c.reply;
   const base = { ok: true as const, ...head(c), lateTask: c.names.task(c.task), workingDaysLate: c.days };
@@ -114,9 +123,11 @@ export async function listRepairs(caller: Caller, asked: any): Promise<Said> {
 const helpful = (result: Extract<RepairResult, { kind: 'impossible' }>, names: Names) => result.wouldHelp.slice(0, 3).map((w) => `Could ${names.person(w.person)} do ${names.task(w.task)} in ${daysText(w.needDays)} less?`);
 
 /** Asks the people a repair affects, after the person in the chat has said so. */
-export async function startAsking(caller: Caller, asked: any): Promise<Said> {
+export async function startAsking(who: Caller, asked: any): Promise<Said> {
+  const caller = oneLoad(who);
   if (asked.personConfirmed !== true && asked.personConfirmed !== 'true') return { ok: false, problem: 'Nobody has confirmed this yet, so nobody was asked.', next: 'Name the repair and the people who would be asked. Ask the person whether to start. Call again with personConfirmed true only after they say yes.' };
-  const c = await calculate(caller, asked);
+  // startRescue calculates anyway, and refuses a repair that no longer works.
+  const c = await locate(caller, asked);
   if (isSaid(c)) return c;
   const repair = text(asked.repair);
   const reply = await handle('startRescue', caller, { plan: c.plan, slip: { task: c.task, days: c.days }, repair });

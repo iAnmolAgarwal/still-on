@@ -1,5 +1,5 @@
 import type { Day, PersonId, TaskId } from '../core/types';
-import { path, type As, type Caller, type Method, type Path } from './ports';
+import { once, path, type As, type Caller, type Method, type Path } from './ports';
 import { JiraRefused } from './trouble';
 
 /** What Still On keeps on a Jira task itself, under this property. It travels with the task and goes when the task goes. */
@@ -102,7 +102,8 @@ const HOUR = 3_600_000;
  * Start date is a custom field, so its id differs between sites and there can be several.
  * Best first: Jira's own field, then others of that name, then the one from Plans.
  */
-export async function findFields(caller: Caller): Promise<Fields> {
+export const findFields = (caller: Caller): Promise<Fields> => once(caller, 'fields', () => lookUpFields(caller));
+async function lookUpFields(caller: Caller): Promise<Fields> {
   const { store, now } = caller.world;
   const kept = await store.get<{ at: number; fields: Fields }>('fields');
   if (kept && now().getTime() - kept.at < HOUR) return kept.fields;

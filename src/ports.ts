@@ -45,4 +45,19 @@ export interface Caller {
   issueKey: TaskId | null;
   /** Calls to Jira stop being retried after this moment, so an answer always gets back in time. */
   deadline: number;
+  /**
+   * What was read during this one call, so nothing is read twice. It lives as long as the call and never longer:
+   * a running function serves the next person, and even another site, with the same memory.
+   */
+  once?: Map<string, Promise<unknown>>;
+}
+/** Does `work` the first time it is asked for under this name in a call, and gives the same result after that. */
+export function once<T>(caller: Caller, name: string, work: () => Promise<T>): Promise<T> {
+  const known = caller.once?.get(name) as Promise<T> | undefined;
+  if (known) return known;
+  const result = work();
+  caller.once?.set(name, result);
+  // A failure is not worth remembering.
+  result.catch(() => caller.once?.delete(name));
+  return result;
 }
