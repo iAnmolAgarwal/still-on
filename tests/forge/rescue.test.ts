@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { handle } from '../../src/calls';
+import { allAgree, asking, late, launch, ok, problem, say } from './launch';
+
+describe('asking people', () => {
+  it('puts one question on the task of each affected owner, once, and tells Jira to notify them', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    expect(rescue.stage).toBe('asking');
+    expect(rescue.chosen!.toAsk).toEqual(['ben']);
+    const [question, ...more] = l.jira.comments('KET-2');
+    expect(more).toEqual([]);
+    expect(question).toContain('"type":"mention","attrs":{"id":"ben"');
+    expect(question).toContain('be done in 2 working days less?');
+    expect(l.jira.snapshot()).toEqual((await launch()).jira.snapshot());
+  });
+
+  it('asks nobody twice when the same start arrives again', async () => {
+    const l = await launch();
+    const first = await asking(l);
+    const again = await ok('startRescue', l.as('boss'), { plan: l.plan, slip: late, repair: first.chosen!.id });
+    expect(again.rescue.id).toBe(first.id);
+    expect(l.jira.comments('KET-2')).toHaveLength(1);
+  });
+
+  it('uses the owner\'s own words for how it would be done', async () => {
+    const l = await launch();
+    await ok('forgetOption', l.as('ben'), { task: 'KET-2', option: l.options.print.id });
+    await ok('recordOption', l.as('ben'), { task: 'KET-2', change: { kind: 'shorten', task: 'KET-2', days: 2 }, hurt: 1, loses: 'Thinner paper', how: 'Use the digital press.' });
+    await asking(l);
+    expect(l.jira.comments('KET-2')[0]).toContain('in 2 working days less? How: Use the digital press. What it costs: Thinner paper');
+  });
+
+  it('reminds people at most once an hour, and says how long to wait', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    const asked = { rescue: rescue.id, version: rescue.version };
+    l.clock.now += 48 * 60_000;
+    expect((await problem('remind', l.as('boss'), asked)).text).toMatch(/again in 12 minutes/);
+    l.clock.now += 13 * 60_000;
+    const replies = await Promise.all([handle('remind', l.as('boss'), asked), handle('remind', l.as('boss'), asked)]);
+    expect(replies.filter((r) => r.ok)).toHaveLength(1);
+    expect(l.jira.comments('KET-2')).toHaveLength(2);
+    expect(l.jira.comments('KET-2')[1]).toContain('A reminder. Could');
+  });
+
+  it('does not start a second rescue over a running one', async () => {
+    const l = await launch();
+    await asking(l);
+    expect((await problem('startRescue', l.as('dan'), { plan: l.plan, slip: { task: 'KET-1', days: 3 }, repair: 'x' })).text).toContain('already being asked');
+  });
+
+  it('keeps the question in the task panel when Jira refuses the comment', async () => {
+    const l = await launch();
+    l.jira.fail((r) => r.path.includes('/comment'), { status: 400 }, 9);
+    const rescue = await asking(l);
+    const { question } = await ok('readTask', l.as('ben'), { task: 'KET-2' });
+    expect(question).toMatchObject({ rescue: { id: rescue.id }, option: { id: l.options.print.id }, repair: { id: rescue.chosen!.id } });
+  });
+
+  it('turns odd text into plain text', async () => {
+    const l = await launch(({ jira }) => { jira.get('KET-2').summary = 'Print\n\u202E<script>alert(1)</script> [~accountid:boss]'; });
+    await asking(l);
+    const body = l.jira.get('KET-2').comments[0]!.body;
+    const nodes = body.content.flatMap((b: any) => b.content);
+    expect(nodes.filter((n: any) => n.type === 'mention')).toHaveLength(1);
+    expect(JSON.stringify(body)).not.toMatch(/\\n|\u202E/);
+  });
+});
+
+describe('answering', () => {
+  it('recalculates on a no, asks the next person, and keeps earlier answers', async () => {
+    const l = await launch();
+    const first = await asking(l);
+    const { rescue, result } = await say(l, first, 'ben', l.options.print.id, { verdict: 'no', reason: 'The press is booked' });
+    expect(result.kind).toBe('plans');
+    expect(rescue.chosen!.options.sort()).toEqual([l.options.together.id]);
+    expect(l.jira.comments('KET-3')).toHaveLength(1);
+    expect(rescue.log.map((e) => e.text).join('\n')).toContain('The press is booked');
+    const done = await allAgree(l, rescue);
+    expect(done.stage).toBe('agreed');
+  });
+
+  it('takes a counter-offer with a condition, and then asks about the condition', async () => {
+    const l = await launch();
+    const first = await asking(l);
+    const { rescue } = await say(l, first, 'ben', l.options.print.id, { verdict: 'counter', reason: 'One day is fine', offer: { change: { kind: 'shorten', task: 'KET-2', days: 1 }, hurt: 1, loses: 'A late shift', onlyWith: [l.options.pack.id] } });
+    expect(rescue.stage).toBe('asking');
+    expect(rescue.chosen!.toAsk).toEqual(['cara']);
+    expect(rescue.chosen!.options).toHaveLength(2);
+    const done = await allAgree(l, rescue);
+    expect(done.stage).toBe('agreed');
+    const { edits } = await ok('preview', l.as('boss'), { rescue: done.id });
+    expect(edits.find((e) => e.task === 'KET-2' && e.field === 'end')).toMatchObject({ from: '2027-01-12', to: '2027-01-13' });
+  });
+
+  it('ends without a plan when everybody says no, and names the earliest date', async () => {
+    const l = await launch();
+    let { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'No' });
+    for (const option of [l.options.together, l.options.pack]) if (rescue.chosen?.options.includes(option.id)) ({ rescue } = await say(l, rescue, 'cara', option.id, { verdict: 'no', reason: 'No' }));
+    expect(rescue).toMatchObject({ stage: 'choosing', chosen: null });
+    expect(rescue.log.at(-1)!.text).toContain('earliest date possible is 2027-01-');
+  });
+
+  it('lets nobody answer for somebody else', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    const asked = (person: string) => ({ rescue: rescue.id, version: rescue.version, answer: { option: l.options.print.id, person, verdict: 'yes' as const, at: '' } });
+    expect((await problem('answer', l.as('boss'), asked('ben'))).text).toBe('You can only answer for yourself.');
+    expect((await problem('answer', l.as('boss'), asked('boss'))).code).toBe('not-allowed');
+    expect((await problem('answer', l.as('ben'), asked('demo:ben'))).code).toBe('not-allowed');
+  });
+
+  it('lets an AI neither answer, save, undo nor drop, even for the person it works for', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    const before = l.jira.snapshot();
+    const answer = { option: l.options.print.id, person: 'ben', verdict: 'yes' as const, at: '' };
+    for (const [call, asked] of [['answer', { rescue: rescue.id, version: rescue.version, answer }], ['save', { rescue: rescue.id, version: rescue.version }], ['undo', { rescue: rescue.id, version: rescue.version }], ['drop', { rescue: rescue.id, version: rescue.version }], ['remind', { rescue: rescue.id, version: rescue.version }], ['recordOption', { task: 'KET-2', change: { kind: 'skip', task: 'KET-2' }, hurt: 1, loses: '' }], ['addSample', { projectKey: 'KET' }], ['removeSample', {}]] as const) {
+      const reply = await handle(call, l.as('ben', 'KET', 'ai'), asked as never);
+      expect(reply, call).toMatchObject({ ok: false, problem: { code: 'not-allowed' } });
+    }
+    expect(l.jira.snapshot()).toEqual(before);
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toMatchObject({ version: rescue.version, answers: [] });
+  });
+
+  it('refuses an answer based on an old state and hands over the current one', async () => {
+    const l = await launch();
+    const old = await asking(l);
+    const { rescue: current } = await say(l, old, 'ben', l.options.print.id, { verdict: 'no', reason: 'Booked' });
+    const why = await problem('answer', l.as('cara'), { rescue: old.id, version: old.version, answer: { option: l.options.together.id, person: 'cara', verdict: 'yes', at: '' } });
+    expect(why).toMatchObject({ code: 'stale', latest: { version: current.version } });
+  });
+
+  it('lets only one of two answers at the same moment through', async () => {
+    const l = await launch();
+    const { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'counter', offer: { change: { kind: 'shorten', task: 'KET-2', days: 1 }, hurt: 1, loses: '', onlyWith: [l.options.pack.id] } });
+    const yes = { rescue: rescue.id, version: rescue.version, answer: { option: l.options.pack.id, person: 'cara', verdict: 'yes' as const, at: '' } };
+    const no = { ...yes, answer: { ...yes.answer, verdict: 'no' as const, reason: 'Sick' } };
+    const replies = await Promise.all([handle('answer', l.as('cara'), yes), handle('answer', l.as('cara'), no)]);
+    expect(replies.filter((r) => r.ok)).toHaveLength(1);
+    expect(replies.find((r) => !r.ok)).toMatchObject({ problem: { code: 'stale' } });
+  });
+
+  it('counts the same yes only once when it is sent again', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    const yes = { rescue: rescue.id, version: rescue.version, answer: { option: l.options.print.id, person: 'ben', verdict: 'yes' as const, at: '' } };
+    const first = await ok('answer', l.as('ben'), yes);
+    const second = await ok('answer', l.as('ben'), yes);
+    expect(second.rescue.version).toBe(first.rescue.version);
+    expect(second.rescue.log).toEqual(first.rescue.log);
+  });
+});
+
+describe('when Jira changes after people agreed', () => {
+  /** Ben says one day less if Cara packs a day faster; both agree. */
+  const agreed = async () => {
+    const l = await launch();
+    const { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'counter', offer: { change: { kind: 'shorten', task: 'KET-2', days: 1 }, hurt: 1, loses: '', onlyWith: [l.options.pack.id] } });
+    return { l, rescue: await allAgree(l, rescue) };
+  };
+
+  it('drops only the agreement the change is about, and asks that person again', async () => {
+    const { l, rescue } = await agreed();
+    expect(rescue.stage).toBe('agreed');
+    l.jira.get('KET-3').start = '2027-01-12';
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(why).toMatchObject({ code: 'conflict', conflicts: [{ task: 'KET-3', field: 'start', expected: '2027-01-13', now: '2027-01-12' }] });
+    if (why.code !== 'conflict') throw new Error();
+    expect(why.latest!.answers.map((a) => a.person)).toEqual(['ben']);
+    expect(why.latest!.log.map((e) => e.text).join('\n')).toContain("Cara's yes no longer counts");
+    expect(l.jira.writes().filter((w) => w.method === 'PUT')).toEqual([]);
+  });
+
+  it('keeps every agreement when the change is about something else, but still wants one more look before saving', async () => {
+    const { l, rescue } = await agreed();
+    l.jira.get('KET-5').due = '2027-01-11';
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    if (why.code !== 'conflict') throw new Error(why.text);
+    expect(why.latest).toMatchObject({ stage: 'agreed' });
+    expect(why.latest!.answers).toHaveLength(2);
+    const { rescue: saved } = await ok('save', l.as('boss'), { rescue: rescue.id, version: why.latest!.version });
+    expect(saved.stage).toBe('saved');
+  });
+
+  it('follows a slip that got worse in Jira', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    l.jira.get('KET-1').due = '2027-01-11';
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    if (why.code !== 'conflict') throw new Error(why.text);
+    expect(why.latest!.slip.days).toBe(3);
+  });
+
+  it('shows the difference without writing anything', async () => {
+    const { l, rescue } = await agreed();
+    l.jira.get('KET-3').assignee = 'dan';
+    const { conflicts } = await ok('preview', l.as('boss'), { rescue: rescue.id });
+    expect(conflicts).toEqual([{ task: 'KET-3', field: 'owner', expected: 'cara', now: 'dan' }]);
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!.version).toBe(rescue.version);
+  });
+});
+
+describe('people who also work for another project', () => {
+  const shared = () => launch(({ jira }) => {
+    jira.project('FAIR', { name: 'Trade show' });
+    jira.task('FAIR-1', { summary: 'Print banners', assignee: 'ben', start: '2027-01-13', due: '2027-01-14' });
+    jira.task('FAIR-2', { summary: 'Book the stand', assignee: 'ben', start: '2027-01-21', due: '2027-01-22' });
+  });
+
+  it('shows the work a repair would push back before anybody is asked, and never past the other project\'s last date', async () => {
+    const l = await shared();
+    const { plan } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect(plan.protectedGoals).toMatchObject([{ project: 'Trade show', date: '2027-01-22' }]);
+    const reply = await ok('tryslip', l.as('boss'), { plan: l.plan, slip: late });
+    if (reply.result.kind !== 'plans') throw new Error('expected plans');
+    expect(l.jira.writes()).toEqual([]);
+    for (const repair of reply.result.repairs) {
+      const pushed = repair.schedule['FAIR-1']!.end > '2027-01-14';
+      expect(!!reply.displaced?.some((d) => d.repair === repair.id && d.task === 'FAIR-1')).toBe(pushed);
+      expect(repair.schedule['FAIR-2']!.end <= '2027-01-22').toBe(true);
+    }
+    const together = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'x' });
+    expect(together.rescue.chosen!.schedule['FAIR-1']!.end > '2027-01-14').toBe(true);
+  });
+});

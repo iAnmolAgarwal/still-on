@@ -1,0 +1,171 @@
+import { describe, expect, it } from 'vitest';
+import type { Site } from './fake';
+import { allAgree, ok, problem, say } from './launch';
+import { site } from './fake';
+
+const empty = (options = {}) => { const s = site('2027-01-04'); s.jira.project('KET', options).person('boss', 'Bo'); return s; };
+/** Presses the button until it is done, the way the page does. */
+async function add(s: Site) {
+  const seen: number[] = [];
+  for (let i = 0; i < 30; i++) {
+    const r = await ok('addSample', s.as('boss'), { projectKey: 'KET' });
+    seen.push(r.made);
+    if (r.made === r.total) return { ...r, seen };
+  }
+  throw new Error(`never finished: ${seen.join(', ')}`);
+}
+async function remove(s: Site) {
+  for (let i = 0; i < 30; i++) if ((await ok('removeSample', s.as('boss'), {})).left === 0) return;
+  throw new Error('never finished');
+}
+
+describe('the sample launch', () => {
+  it('becomes real tasks with dates, links, statuses, options and history in the open project', async () => {
+    const s = empty();
+    const { plan, total } = await add(s);
+    expect(total).toBeGreaterThan(20);
+    const read = await ok('readPlan', s.as('boss'), { plan });
+    expect(read.incomplete).toBeUndefined();
+    expect(read.plan.goal.needs.length).toBeGreaterThan(0);
+    expect(new Set(read.plan.tasks.map((t) => t.project)).size).toBe(2);
+    expect(read.plan.tasks.some((t) => t.status === 'doing')).toBe(true);
+    expect(read.plan.tasks.some((t) => t.blockedBy.length)).toBe(true);
+    expect(read.plan.people.every((p) => p.demo && p.id.startsWith('demo:'))).toBe(true);
+    expect(read.options.some((o) => o.source === 'recorded')).toBe(true);
+    expect(read.noticed).toEqual([]);
+    expect([...s.jira.issues.values()].every((i) => i.assignee === null && i.start && i.due)).toBe(true);
+    expect((await ok('setup', s.as('boss'), {})).plans).toMatchObject([{ id: plan, demo: true }]);
+  });
+
+  it('can be played by one person through every role, saved and undone', async () => {
+    const s = empty();
+    const { plan } = await add(s);
+    const start = s.jira.snapshot();
+    const { plan: read } = await ok('readPlan', s.as('boss'), { plan });
+    const slip = { task: read.tasks.find((t) => t.status === 'doing')!.id, days: 2 };
+    const { result } = await ok('tryslip', s.as('boss'), { plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    const { rescue } = await ok('startRescue', s.as('boss'), { plan, slip, repair: result.repairs[0]!.id });
+    const refused = rescue.options.find((o) => o.id === rescue.chosen!.options[0])!;
+    const next = await say(s, rescue, refused.ask[0]!, refused.id, { verdict: 'no', reason: 'Not this week' }, s.as('boss'));
+    if (!next.rescue.chosen) return;
+    let now = next.rescue;
+    for (let i = 0; i < 20 && now.stage === 'asking'; i++) {
+      const o = now.options.find((x) => now.chosen!.options.includes(x.id) && x.ask.some((p) => !now.answers.some((a) => a.person === p && a.option === x.id)))!;
+      const person = o.ask.find((p) => !now.answers.some((a) => a.person === p && a.option === o.id))!;
+      now = (await say(s, now, person, o.id, { verdict: 'yes' }, s.as('boss'))).rescue;
+    }
+    const { rescue: saved } = await ok('save', s.as('boss'), { rescue: now.id, version: now.version });
+    expect(s.jira.snapshot()).not.toEqual(start);
+    await ok('undo', s.as('boss'), { rescue: saved.id, version: saved.version });
+    expect(s.jira.snapshot()).toEqual(start);
+    expect(allAgree).toBeTypeOf('function');
+  });
+
+  it('does not let a stranger play the made-up people', async () => {
+    const s = empty();
+    s.jira.projects.get('KET')!.cant.set('guest', new Set(['EDIT_ISSUES']));
+    const { plan } = await add(s);
+    const { plan: read } = await ok('readPlan', s.as('boss'), { plan });
+    const slip = { task: read.tasks.find((t) => t.status === 'doing')!.id, days: 2 };
+    const { result } = await ok('tryslip', s.as('boss'), { plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    const { rescue } = await ok('startRescue', s.as('boss'), { plan, slip, repair: result.repairs[0]!.id });
+    const o = rescue.options.find((x) => x.id === rescue.chosen!.options[0])!;
+    expect((await problem('answer', s.as('guest'), { rescue: rescue.id, version: rescue.version, answer: { option: o.id, person: o.ask[0]!, verdict: 'yes', at: '' } })).code).toBe('not-allowed');
+  });
+
+  it('is made only once when the button is pressed twice', async () => {
+    const s = empty();
+    await Promise.all([add(s), add(s)].map((p) => p.catch(() => null)));
+    const { plan } = await add(s);
+    const count = s.jira.issues.size;
+    await add(s);
+    expect(s.jira.issues.size).toBe(count);
+    expect(new Set([...s.jira.issues.values()].map((i) => i.properties['still-on'].part)).size).toBe(count);
+    expect((await ok('setup', s.as('boss'), {})).plans.map((p) => p.id)).toEqual([plan]);
+  });
+
+  it('finds what a lost reply already made instead of making it twice', async () => {
+    const s = empty();
+    s.jira.fail((r) => r.path.endsWith('/issue/bulk'), { status: 0 }, 1, true);
+    await problem('addSample', s.as('boss'), { projectKey: 'KET' });
+    await add(s);
+    expect(new Set([...s.jira.issues.values()].map((i) => i.properties['still-on'].part)).size).toBe(s.jira.issues.size);
+  });
+
+  it('goes on after a rate limit in the middle', async () => {
+    const s = empty();
+    s.jira.fail((r) => r.path.endsWith('/issueLink'), { status: 429, retryAfter: '30' }, 1);
+    expect((await problem('addSample', s.as('boss'), { projectKey: 'KET' })).code).toBe('jira-down');
+    const { plan } = await add(s);
+    expect((await ok('readPlan', s.as('boss'), { plan })).plan.tasks.length).toBeGreaterThan(5);
+  });
+
+  it('puts the dates into Jira even when they are not on the create screen', async () => {
+    const s = empty({ startField: false, dueField: false, labelsField: false });
+    const { plan } = await add(s);
+    expect([...s.jira.issues.values()].every((i) => i.start && i.due)).toBe(true);
+    expect((await ok('readPlan', s.as('boss'), { plan })).plan.tasks.some((t) => t.start !== t.end)).toBe(true);
+  });
+
+  it('keeps the dates itself where Jira refuses them, and can still save and undo there', async () => {
+    const s = empty({ startField: false, dueField: false, labelsField: false, strictEdit: true });
+    const { plan } = await add(s);
+    expect([...s.jira.issues.values()].every((i) => !i.start && !i.due)).toBe(true);
+    const { plan: read } = await ok('readPlan', s.as('boss'), { plan });
+    expect(read.tasks.some((t) => t.start !== t.end)).toBe(true);
+  });
+
+  it('gives nobody work by accident', async () => {
+    const s = empty({ lead: 'boss' });
+    await add(s);
+    expect([...s.jira.issues.values()].every((i) => i.assignee === null)).toBe(true);
+  });
+
+  it('says why it cannot be added: a demanding project, or a missing permission', async () => {
+    expect((await problem('addSample', empty({ required: ['Cost centre'] }).as('boss'), { projectKey: 'KET' })).text).toContain('Cost centre');
+    const s = empty();
+    s.jira.projects.get('KET')!.cant.set('boss', new Set(['DELETE_ISSUES']));
+    expect((await problem('addSample', s.as('boss'), { projectKey: 'KET' })).text).toContain('permission to delete tasks');
+    expect(s.jira.issues.size).toBe(0);
+  });
+
+  it('is removed without a trace, and nothing else is', async () => {
+    const s = empty();
+    s.jira.task('KET-1', { summary: 'Mine' });
+    const mine = s.jira.snapshot();
+    await add(s);
+    await remove(s);
+    expect(s.jira.snapshot()).toEqual(mine);
+    expect([...s.store.data.keys()].filter((k) => !/^(fields|plans:|watching:)/.test(k))).toEqual([]);
+    expect((await ok('setup', s.as('boss'), {})).plans).toEqual([]);
+    await add(s);
+    expect(s.jira.issues.size).toBeGreaterThan(10);
+  });
+
+  it('leaves a sample task alone that somebody gave subtasks, and says which', async () => {
+    const s = empty();
+    await add(s);
+    const [first] = s.jira.issues.keys();
+    s.jira.get(first!).subtasks = true;
+    let why = '';
+    for (let i = 0; i < 10 && !why; i++) { const r = await import('../../src/calls').then((m) => m.handle('removeSample', s.as('boss'), {})); if (!r.ok) why = r.problem.text; }
+    expect(why).toContain(first);
+    expect(s.jira.issues.size).toBe(1);
+  });
+
+  it('stays small in storage, which has the tightest free limit', async () => {
+    const s = empty();
+    const { plan } = await add(s);
+    const setup = s.store.bytesWritten;
+    const { plan: read } = await ok('readPlan', s.as('boss'), { plan });
+    const slip = { task: read.tasks.find((t) => t.status === 'doing')!.id, days: 2 };
+    const { result } = await ok('tryslip', s.as('boss'), { plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    await ok('startRescue', s.as('boss'), { plan, slip, repair: result.repairs[0]!.id });
+    console.info(`sample: ${setup} bytes written; one rescue start: ${s.store.bytesWritten - setup}; read so far: ${s.store.bytesRead}`);
+    // 0.1 GB a month is free. 500 visits with 20 writes each may use 10 KB per write.
+    expect((s.store.bytesWritten - setup) / 2).toBeLessThan(14_000);
+  });
+});

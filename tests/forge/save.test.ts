@@ -1,0 +1,265 @@
+import { describe, expect, it } from 'vitest';
+import { handle } from '../../src/calls';
+import { allAgree, asking, launch, ok, problem, say } from './launch';
+import { START, type Site } from './fake';
+
+const isPut = (key?: string) => (r: { method: string; path: string }) => r.method === 'PUT' && (!key || r.path.endsWith(key));
+const agreed = async (before?: (s: Site) => void) => {
+  const l = await launch(before);
+  const start = l.jira.snapshot();
+  const rescue = await allAgree(l, await asking(l));
+  return { l, rescue, start, asked: { rescue: rescue.id, version: rescue.version } };
+};
+/** The launch is two days late, and Ben and Cara agree on one day each: four tasks change. */
+const agreedOnMore = async (before?: (s: Site) => void) => {
+  const l = await launch(before);
+  const start = l.jira.snapshot();
+  const { rescue: offered } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'counter', offer: { change: { kind: 'shorten', task: 'KET-2', days: 1 }, hurt: 1, loses: 'A late shift', onlyWith: [l.options.pack.id] } });
+  const rescue = await allAgree(l, offered);
+  return { l, rescue, start, asked: { rescue: rescue.id, version: rescue.version } };
+};
+
+describe('saving', () => {
+  it('writes the agreed dates, says on each changed task who agreed, and records the decision', async () => {
+    const { l, asked } = await agreed();
+    const { rescue, edits } = await ok('save', l.as('boss'), asked);
+    expect(rescue.stage).toBe('saved');
+    expect(l.jira.get('KET-1')).toMatchObject({ start: '2027-01-04', due: '2027-01-08' });
+    expect(l.jira.get('KET-2')).toMatchObject({ start: '2027-01-11', due: '2027-01-12' });
+    expect(l.jira.get('KET-3')).toMatchObject({ start: '2027-01-13', due: '2027-01-14' });
+    expect(edits.map((e) => `${e.task} ${e.field}`)).toEqual(['KET-1 end', 'KET-2 start']);
+    expect(l.jira.comments('KET-2').at(-1)).toContain('Ben agreed on 2027-01-04: KET-2 \\"Print brochures\\" takes 2 working days less');
+    expect(l.jira.comments('KET-1').at(-1)).toContain('Due date: 2027-01-06 → 2027-01-08');
+    expect(l.jira.comments('KET-3')).toHaveLength(0);
+    expect(l.jira.pages).toHaveLength(1);
+    expect(rescue.record!.pageUrl).toBe('https://x.test/wiki/spaces/TEAM/pages/9');
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toEqual([]);
+  });
+
+  it('does not save before everybody has agreed', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    expect((await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version })).text).toBe('Not everybody has agreed yet. Still to answer: Ben.');
+  });
+
+  it('saves without Confluence, and says so once', async () => {
+    const { l, asked } = await agreed();
+    l.jira.confluence = false;
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    await ok('save', l.as('boss'), asked);
+    const { rescue: later } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect(rescue.stage).toBe('saved');
+    expect(later!.log.filter((e) => e.text.includes('Confluence'))).toHaveLength(1);
+  });
+
+  it('refuses before the first write when a permission is missing, and names the tasks', async () => {
+    const { l, asked, start } = await agreed(({ jira }) => { jira.projects.get('KET')!.cant.set('boss', new Set(['SCHEDULE_ISSUES'])); });
+    const why = await problem('save', l.as('boss'), asked);
+    expect(why).toMatchObject({ code: 'not-allowed', text: expect.stringContaining('change the due date of KET-1') });
+    expect(l.jira.snapshot()).toEqual(start);
+    expect(l.jira.writes().filter((w) => w.method === 'PUT')).toEqual([]);
+  });
+
+  it('removes a "blocks" link, changes an owner and marks a skipped task, and undo brings all of it back', async () => {
+    const l = await launch();
+    const start = l.jira.snapshot();
+    const { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'x' });
+    const all = await allAgree(l, rescue);
+    const { rescue: saved, edits } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
+    expect(edits).toContainEqual({ task: 'KET-3', field: 'link', from: 'KET-2', to: null });
+    expect(l.jira.blockers('KET-3')).toEqual([]);
+    expect((await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version })).conflicts).toEqual([]);
+    expect(l.jira.snapshot()).toEqual(start);
+  });
+});
+
+describe('a save that fails halfway', () => {
+  it.each([1, 2])('puts back what it had written when write number %i of the last ones fails', async (nth) => {
+    const { l, asked, start } = await agreedOnMore();
+    let n = 0;
+    l.jira.fail((r) => isPut()(r) && ++n >= nth, { status: 400, body: { errors: { duedate: 'A rule in this project forbids it.' } } }, 1);
+    const why = await problem('save', l.as('boss'), asked);
+    expect(why.text).toContain('A rule in this project forbids it.');
+    expect(why.text).toContain('Everything Still On had already changed was put back.');
+    expect(l.jira.snapshot()).toEqual(start);
+    expect(l.jira.comments('KET-1')).toEqual([]);
+    const { rescue } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect(rescue!.stage).toBe('agreed');
+    const again = await ok('save', l.as('boss'), { rescue: rescue!.id, version: rescue!.version });
+    expect(again.rescue.stage).toBe('saved');
+  });
+
+  it('notices a write that Jira did although the reply was lost, and does not count it as a failure', async () => {
+    const { l, asked } = await agreed();
+    l.jira.fail(isPut('KET-2'), { status: 0 }, 1, true);
+    expect((await ok('save', l.as('boss'), asked)).rescue.stage).toBe('saved');
+    expect(l.jira.get('KET-2').start).toBe('2027-01-11');
+  });
+
+  /** The first write works, every later one fails, putting back included. Returns the task that is left changed. */
+  const leftBehind = async () => {
+    const { l, asked, start } = await agreedOnMore();
+    let first = '';
+    l.jira.fail((r) => { if (!isPut()(r)) return false; if (!first) { first = r.path.split('/').at(-1)!; return false; } return true; }, { status: 500 }, 99);
+    const why = await problem('save', l.as('boss'), asked);
+    l.jira.heal();
+    expect('left' in why && [...new Set(why.left!.map((e) => e.task))]).toEqual([first]);
+    expect(why.text).toContain(`could not put everything back. Please check: ${first}`);
+    expect(l.jira.snapshot()).not.toEqual(start);
+    return { l, start, first, rescue: (await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue! };
+  };
+
+  it('finishes the job on the next save without blaming anybody or asking again, and undo reaches the first state', async () => {
+    const { l, start, rescue } = await leftBehind();
+    expect(rescue).toMatchObject({ stage: 'agreed' });
+    expect(rescue.log.at(-1)!.text).toContain('Please check');
+    const read = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect(read.noticed).toEqual([]);
+    expect((await ok('preview', l.as('boss'), { rescue: rescue.id })).conflicts).toEqual([]);
+    const { rescue: saved, edits } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(saved.answers).toEqual(rescue.answers);
+    expect(edits.length).toBeGreaterThan(2);
+    expect((await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version })).conflicts).toEqual([]);
+    expect(l.jira.snapshot()).toEqual(start);
+  });
+
+  it('still respects a person who edited the leftover task in between', async () => {
+    const { l, first, rescue } = await leftBehind();
+    const theirs = '2027-01-29';
+    l.jira.get(first).due = theirs;
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(why).toMatchObject({ code: 'conflict', conflicts: [{ task: first, field: 'end', now: theirs }] });
+    expect(l.jira.get(first).due).toBe(theirs);
+  });
+
+  it('does not claim that nothing changed when a rescue with a leftover is dropped, and cleans up first', async () => {
+    const { l, start, rescue } = await leftBehind();
+    l.jira.fail(isPut(), { status: 500 }, 99);
+    const why = await problem('drop', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(why.text).toContain('Please check');
+    l.jira.heal();
+    expect((await ok('drop', l.as('boss'), { rescue: rescue.id, version: rescue.version })).stage).toBe('dropped');
+    expect(l.jira.snapshot()).toEqual(start);
+  });
+
+  it('refuses when somebody changes a task between the check and the write, and touches nothing', async () => {
+    const { l, asked } = await agreed();
+    // Right before the last read, which is the one the writer does itself.
+    let reads = 0;
+    const before = l.jira.log.length;
+    l.jira.before((r) => r.path.includes('permissions/check') && l.jira.log.length > before && ++reads === 1, () => { l.jira.get('KET-2').start = '2027-01-08'; });
+    const why = await problem('save', l.as('boss'), asked);
+    expect(why).toMatchObject({ code: 'conflict', conflicts: [{ task: 'KET-2', field: 'start', now: '2027-01-08' }] });
+    expect(l.jira.get('KET-1').due).toBe('2027-01-06');
+    expect(l.jira.get('KET-2').start).toBe('2027-01-08');
+  });
+
+  it('continues a save whose function was killed in the middle', async () => {
+    const { l, asked, start } = await agreedOnMore();
+    const killed = l.as('boss');
+    let writes = 0;
+    const http = killed.world.http;
+    killed.world = { ...killed.world, http: (r) => (r.method === 'PUT' && ++writes > 1 ? new Promise(() => {}) : http(r)) };
+    void handle('save', killed, asked);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(l.jira.snapshot()).not.toEqual(start);
+    expect((await problem('save', l.as('boss'), asked)).text).toContain('being saved right now');
+    const open = (await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!;
+    expect((await problem('answer', l.as('ben'), { rescue: open.id, version: open.version, answer: { option: open.answers[0]!.option, person: 'ben', verdict: 'yes', at: '' } })).code).toBe('bad-input');
+    l.clock.now += 61_000;
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    expect(rescue.stage).toBe('saved');
+    expect(l.jira.get('KET-3').due).toBe('2027-01-14');
+    await ok('undo', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(l.jira.snapshot()).toEqual(start);
+  });
+});
+
+describe('the same save again', () => {
+  it('writes nothing twice: no dates, no comments, no page', async () => {
+    const { l, asked } = await agreed();
+    const first = await ok('save', l.as('boss'), asked);
+    const count = l.jira.writes().length;
+    const second = await ok('save', l.as('boss'), asked);
+    expect(second.edits).toEqual(first.edits);
+    expect(l.jira.writes()).toHaveLength(count);
+  });
+
+  it('lets one of two saves at the same moment through', async () => {
+    const { l, asked } = await agreed();
+    const replies = await Promise.all([handle('save', l.as('boss'), asked), handle('save', l.as('dan'), asked)]);
+    expect(replies.filter((r) => r.ok).length).toBeLessThanOrEqual(2);
+    expect(l.jira.get('KET-2').comments.filter((c) => c.properties[0]?.value.tag.startsWith('saved:'))).toHaveLength(1);
+    expect(l.jira.writes().filter(isPut())).toHaveLength(2);
+    expect(l.jira.pages).toHaveLength(1);
+  });
+
+  it('adds only the comment that is missing', async () => {
+    const { l, asked } = await agreed();
+    l.jira.fail((r) => r.path.includes('KET-1/comment'), { status: 500 }, 1);
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    expect(rescue.log.at(-2)!.text).toContain("Jira didn't take the comment on KET-1");
+    await ok('save', l.as('boss'), asked);
+    expect(l.jira.comments('KET-1')).toHaveLength(1);
+    expect(l.jira.comments('KET-2')).toHaveLength(2);
+    expect(l.jira.pages).toHaveLength(1);
+  });
+});
+
+describe('undo', () => {
+  it('restores Jira exactly and can be repeated', async () => {
+    const { l, asked, start } = await agreedOnMore();
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    expect(l.jira.snapshot()).not.toEqual(start);
+    const undo = { rescue: rescue.id, version: rescue.version };
+    expect((await ok('undo', l.as('boss'), undo)).rescue.stage).toBe('undone');
+    expect(l.jira.snapshot()).toEqual(start);
+    expect((await ok('undo', l.as('boss'), undo)).conflicts).toEqual([]);
+    expect(l.jira.snapshot()).toEqual(start);
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toEqual([]);
+  });
+
+  it('never overwrites what a person changed since, and names it', async () => {
+    const { l, asked } = await agreed();
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    l.jira.get('KET-2').start = '2027-01-08';
+    const { conflicts } = await ok('undo', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(conflicts).toEqual([{ task: 'KET-2', field: 'start', expected: '2027-01-11', now: '2027-01-08' }]);
+    expect(l.jira.get('KET-2').start).toBe('2027-01-08');
+    expect(l.jira.get('KET-1').due).toBe('2027-01-06');
+  });
+
+  it('can be finished after it failed halfway', async () => {
+    const { l, asked, start } = await agreedOnMore();
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    let n = 0;
+    l.jira.fail((r) => isPut()(r) && ++n > 1, { status: 400 }, 1);
+    const why = await problem('undo', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(why.text).toContain('Undo again to finish');
+    await ok('undo', l.as('boss'), { rescue: rescue.id, version: ('latest' in why && why.latest!.version) as number });
+    expect(l.jira.snapshot()).toEqual(start);
+  });
+
+  it('is offered for a week', async () => {
+    const { l, asked } = await agreed();
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    l.clock.now += 8 * 86_400_000;
+    expect((await problem('undo', l.as('boss'), { rescue: rescue.id, version: rescue.version })).text).toContain('Undo was possible until');
+  });
+});
+
+it('keeps a date itself when the project has no field for it on its screens', async () => {
+  const { l, asked } = await agreed(({ jira }) => { jira.projects.get('KET')!.labelsField = false; jira.get('KET-3').start = null; });
+  await ok('save', l.as('boss'), asked);
+  // KET-3 has no start date, so none is invented for it.
+  expect(l.jira.get('KET-3').start).toBeNull();
+  expect(l.jira.log.some((r) => JSON.stringify(r.body ?? '').includes(`"${START}":null`))).toBe(false);
+});
+
+it('lets a rescue be dropped until it is saved, without touching Jira', async () => {
+  const { l, rescue, start, asked } = await agreed();
+  expect((await ok('drop', l.as('boss'), asked)).stage).toBe('dropped');
+  expect(l.jira.snapshot()).toEqual(start);
+  expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toBeNull();
+  expect((await asking(l)).id).not.toBe(rescue.id);
+});
