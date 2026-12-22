@@ -1,0 +1,29 @@
+{
+  "name": "still-on-page",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --dir tests --maxWorkers=1",
+    "walk": "vitest run --dir walk --maxWorkers=1 --testTimeout=60000 --hookTimeout=30000",
+    "check": "npm run typecheck && npm test && npm run build && npm run walk",
+    "look": "node bring-look.mjs && npm run check"
+  },
+  "dependencies": {
+    "@forge/bridge": "^7.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.60.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
+  }
+}

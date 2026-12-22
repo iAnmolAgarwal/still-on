@@ -1,0 +1,136 @@
+/** The project page: what to show first, and everything around the dashboard that only exists in a real Jira. */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Alone, Safe, Waiting } from './Bits';
+import { watched, type Backend } from './data';
+import { addSample, Desk, removeSample, shelf, type Opened } from './flow';
+import { agreement, applyAnswers, type Answer, type Call, type Problem, type Rescue, type Setup } from './look/core';
+import { AnswerForm } from './look/dash/AnswerForm';
+import { Dashboard } from './look/dash/Dashboard';
+import { curly, dayMonth } from './look/dash/say';
+import { Failed, Loading, Partial } from './look/dash/States';
+import { Button, Sheet } from './look/dash/ui';
+import { firstTry, question, rows, undone } from './look/story';
+import { inTitles, longDay, namesOf, shortDay } from './look/words';
+import { Own } from './Own';
+
+type Screen = Opened | { at: 'loading' } | { at: 'failed'; text: string; again: () => void } | { at: 'start'; problem?: Problem } | { at: 'adding' | 'removing'; done: number; total: number } | { at: 'own' };
+/** Which plan was open, so that a reload doesn't jump to another one. */
+const OPEN = 'still-on:open';
+const remembered = { get: () => { try { return sessionStorage.getItem(OPEN); } catch { return null; } }, set: (id: string) => { try { sessionStorage.setItem(OPEN, id); } catch { /* Then the newest plan opens. */ } } };
+
+export function Page({ backend: raw }: { backend: Backend }) {
+  const [screen, show] = useState<Screen>({ at: 'loading' }), [setup, setSetup] = useState<Setup | null>(null), [plan, setPlan] = useState<string | null>(null);
+  const [pending, setPending] = useState<Call | null>(null), [note, setNote] = useState<string | null>(null), [rescue, setRescue] = useState<Rescue | null>(null), [round, setRound] = useState(0), [asked, setAsked] = useState(false);
+  const backend = useMemo<Backend>(() => ({ ...raw, call: watched(raw.call, setPending) }), [raw]);
+  const [kept, setKept] = useState<string[]>([]);
+  const desk = useMemo(() => new Desk(backend, shelf(() => sessionStorage), { rescue: setRescue, kept: setKept }), [backend]);
+  const put = (s: Screen) => { setRound((n) => n + 1); setAsked(false); show(s); };
+
+  const open = useCallback(async (id: string, demo: boolean, fresh = false) => {
+    put({ at: 'loading' }); setPlan(id); setKept([]); remembered.set(id);
+    const r = await desk.open(id, demo, { fresh });
+    put(r.ok ? r.data : { at: 'failed', text: r.problem.text, again: () => void open(id, demo, fresh) });
+  }, [desk]);
+  const begin = useCallback(async (wanted?: string) => {
+    put({ at: 'loading' });
+    const r = await backend.call('setup', {});
+    if (!r.ok) { put({ at: 'failed', text: r.problem.text, again: () => void begin(wanted) }); return; }
+    setSetup(r.data);
+    const { plans } = r.data, last = wanted ?? remembered.get(), found = plans.find((p) => p.id === last) ?? plans.at(-1);
+    if (found) await open(found.id, found.demo); else { setPlan(null); setRescue(null); put({ at: 'start' }); }
+  }, [backend, open]);
+  useEffect(() => { void begin(); }, [begin]);
+
+  const add = async () => {
+    if (!setup) return;
+    setNote(null); put({ at: 'adding', done: 0, total: 0 });
+    const r = await addSample(backend, setup.projectKey, (done, total) => show({ at: 'adding', done, total }), { launch: raw.here.launch });
+    if (r.ok) await begin(r.data.plan); else put({ at: 'start', problem: r.problem });
+  };
+  const remove = async () => {
+    setNote(null); put({ at: 'removing', done: 0, total: 0 });
+    let all = 0;
+    const r = await removeSample(backend, (left) => { all = Math.max(all, left); show({ at: 'removing', done: all - left, total: all }); });
+    setNote(r.ok ? r.data.note ?? null : r.problem.text);
+    await begin();
+  };
+
+  const here = setup?.plans.find((p) => p.id === plan), demo = !!here?.demo, canEdit = !!setup?.canEdit;
+  const more = setup && plan && (
+    <nav className="more" aria-label="More">
+      {setup.plans.length > 1 && <label>Date <select value={plan} onChange={(e) => { const p = setup.plans.find((x) => x.id === e.target.value)!; setNote(null); void open(p.id, p.demo); }}>{setup.plans.map((p) => <option key={p.id} value={p.id}>{p.title}, {shortDay(p.date)}</option>)}</select></label>}
+      {rescue?.stage === 'saved' && <Button kind="link" onClick={() => void open(plan, demo, true)}>Look at another delay</Button>}
+      {canEdit && <Button kind="link" onClick={() => put({ at: 'own' })}>Watch another date</Button>}
+      {canEdit && setup.plans.some((p) => p.demo) && <Button kind="link" onClick={() => void remove()}>Remove the sample</Button>}
+    </nav>);
+  const notes = note && <p className="around" role="status">{curly(note)}</p>;
+  const frame = (body: React.ReactNode) => <><Waiting call={pending} />{notes}{body}{more}</>;
+
+  switch (screen.at) {
+    case 'loading': return <Loading />;
+    case 'failed': return frame(<Failed text={curly(screen.text)} again={screen.again} />);
+    case 'adding': case 'removing': {
+      const adding = screen.at === 'adding';
+      return <Alone mood="waiting" say={adding ? 'Still On is adding a sample launch.' : 'Still On is removing the sample.'}>
+        <p>{adding ? 'It makes real tasks in this project, about a made-up kettle launch with made-up people. You can remove them again.' : 'It deletes only the tasks that it made itself.'}</p>
+        <progress aria-label={adding ? 'Adding the sample' : 'Removing the sample'} max={screen.total || 1} value={screen.total ? screen.done : undefined} />
+        <p className="soft">{adding ? 'This takes about half a minute. If you leave this page, you can go on later.' : 'This takes a few seconds.'}</p></Alone>;
+    }
+    case 'own': return setup && <Own backend={backend} setup={setup} made={(id) => void begin(id)} back={() => void begin()} />;
+    case 'start': return <>{notes}<Alone mood="waiting" say="A task is late. Is the date still on?">
+      <p>Still On finds the smallest change that saves your date, asks the people it affects, and changes Jira only when they have all agreed.</p>
+      {screen.problem && <p className="problem" role="alert">{curly(screen.problem.text)}</p>}
+      <div className="acts"><Button kind="main" off={!canEdit} onClick={() => void add()}>{screen.problem?.code === 'jira-down' ? 'Go on adding the sample' : 'Try it with a sample launch'}</Button><Button kind="link" onClick={() => put({ at: 'own' })}>Use my own tasks</Button></div>
+      {!canEdit && <p className="soft">You need permission to edit tasks in this project to add the sample or to watch a date.</p>}</Alone></>;
+    case 'calm': {
+      const { plan: p } = screen.read, first = firstTry(p);
+      return frame(<Alone mood="yes" say={`${dayMonth(p.goal.date)} still holds.`}><p>Still On watches “{curly(p.title)}”, and none of its tasks is late.</p>
+        {screen.read.notes?.length ? <details><summary>What Still On had to assume</summary><ul>{screen.read.notes.map((n, i) => <li key={i}>{curly(inTitles(n.text, namesOf(p)))}</li>)}</ul></details> : null}
+        {first && <Button kind="main" onClick={async () => { put({ at: 'loading' }); const r = await desk.look(screen.read, first); put(r.ok ? r.data : { at: 'failed', text: r.problem.text, again: () => void open(p.id, demo) }); }}>Try what a delay would do</Button>}</Alone>);
+    }
+    case 'saved': return frame(<Saved screen={screen} busy={!!pending} visit={raw.open} undo={async () => {
+      const r = await desk.call('undo', { rescue: screen.rescue.id, version: screen.rescue.version });
+      if (r.ok) { const left = r.data.conflicts; await open(screen.read.plan.id, demo); if (left.length) setNote(undone(left, namesOf(screen.read.plan, screen.rescue.log)).why); } else setNote(inTitles(r.problem.text, namesOf(screen.read.plan, screen.rescue.log)));
+    }} />);
+    case 'dashboard': break;
+  }
+
+  const { read, slip } = screen, names = namesOf(read.plan, rescue?.log);
+  const waits = !demo && rescue?.stage === 'asking' && rescue.chosen ? agreement(rescue.chosen, rescue.options, rescue.answers).waiting.find((w) => w.person === setup?.me) : undefined;
+  const mine = waits && applyAnswers(rescue!.options, rescue!.answers).options.find((o) => o.id === waits.option);
+  const answer = async (a: Answer) => {
+    const r = await desk.call('answer', { rescue: rescue!.id, version: rescue!.version, answer: a }), now = r.ok ? r.data.rescue : 'latest' in r.problem ? r.problem.latest : undefined;
+    setNote(r.ok ? null : inTitles(r.problem.text, names));
+    // The dashboard starts again from how things stand now. Jira may have changed, too, if the answer was refused.
+    if (!now) return;
+    const again = r.ok ? null : await desk.call('readPlan', { plan: read.plan.id });
+    put({ at: 'dashboard', read: { ...(again?.ok ? again.data : read), rescue: now }, slip: now.slip });
+  };
+  const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && curly(`${mineAsked.say} ${mineAsked.key}`);
+  const broken = read.incomplete ? <Partial text={read.incomplete} /> : <Failed text="Something in this plan is unusual, and Still On could not draw it." again={() => void begin(read.plan.id)} />;
+  return (
+    <>
+      <Waiting call={pending} />
+      {notes}
+      {kept.length > 0 && <p className="around" role="status">{undone(kept.map((task) => ({ task, field: 'end', expected: null, now: null })), names).why}</p>}
+      {title && <aside className="around"><b>You are asked, too.</b> {title} <Button kind="line" onClick={() => setAsked(true)}>Answer the question</Button></aside>}
+      <Safe key={round} instead={broken}><Dashboard world={desk} open={read} slip={slip} visit={raw.open} demo={demo} /></Safe>
+      {asked && title && <Sheet label={title} close={() => setAsked(false)} end="Close without answering"><AnswerForm plan={read.plan} rescue={rescue!} option={mine!} person={setup!.me} names={names} busy={!!pending} problem={null} send={(a) => void answer(a)} own /></Sheet>}
+      {more}
+    </>
+  );
+}
+
+/** A saved plan that was opened again somewhere else. It says only what is certain: what was changed, and the way back. */
+function Saved({ screen: { read, rescue, edits }, busy, visit, undo }: { screen: Extract<Opened, { at: 'saved' }>; busy: boolean; visit: (url: string) => void; undo: () => Promise<void> }) {
+  const names = namesOf(read.plan, rescue.log), until = rescue.record?.undoUntil, open = !until || until > new Date().toISOString();
+  return (
+    <Alone mood="yes" say={`${dayMonth(read.plan.goal.date)} holds, and the new dates are in Jira.`} wide>
+      <table><thead><tr><th scope="col">Task</th><th scope="col">Before</th><th scope="col">Saved in Jira</th></tr></thead>
+        <tbody>{rows(edits, read.plan, names).map((r) => <tr key={r.task}><th scope="row">{curly(r.title)}</th><td>{r.was}</td><td>{r.now}</td></tr>)}</tbody></table>
+      {read.incomplete && <p className="soft">{curly(read.incomplete)}</p>}
+      <div className="acts">{open && <Button kind="line" off={busy} onClick={() => void undo()}>Undo in Jira</Button>}{rescue.record?.pageUrl && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</div>
+      {until && <p className="soft">{open ? `You can undo it until ${longDay(until.slice(0, 10))}.` : 'It is too late to undo this. Change the dates in Jira instead.'}</p>}
+    </Alone>
+  );
+}
