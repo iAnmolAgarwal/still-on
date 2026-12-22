@@ -1,6 +1,6 @@
 /** Notices slips while nobody has Still On open, and says so once on the late task. */
 import type { Slip, TaskId } from '../core/types';
-import { PlanError, solve } from './engine';
+import { daysMissed, PlanError } from './engine';
 import { ask } from './jira';
 import { look, notice, toPlan } from './plan';
 import { path, type Caller, type World } from './ports';
@@ -28,11 +28,15 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
   if (rescue && ['choosing', 'asking', 'agreed'].includes(rescue.stage) || (rescue && rescue.busy)) return [];
   try {
     const view = await look(caller, record);
-    const late = notice(view).filter((s) => !only || s.task === only);
-    if (!late.length) return [];
+    const all = notice(view);
+    // Readers of a task in another project may not know that this plan exists. There, only the page shows the delay.
+    const here = all.filter((s) => (!only || s.task === only) && view.tasks.get(s.task)!.projectKey === record.project);
+    if (!here.length) return [];
     const plan = toPlan(view);
-    const result = solve(plan, notice(view), [], []);
-    if (result.kind === 'on-track') return [];
+    const missed = daysMissed(plan, all);
+    if (!missed) return [];
+    // A task is only told that the date is at risk if it has a part in that.
+    const late = here.filter((s) => daysMissed(plan, all.filter((o) => o !== s)) < missed || daysMissed(plan, [s]) > 0);
     const told: TaskId[] = [];
     // Once per task and new date. Jira may deliver the same event twice, and the daily check sees it again.
     const mark = ({ task }: Slip) => { const seen = view.tasks.get(task)!; return `told:${id}:${task}:${seen.end ?? seen.start}`; };

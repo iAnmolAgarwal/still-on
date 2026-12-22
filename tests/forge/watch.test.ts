@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { daysMissed } from '../../src/engine';
 import { panelStatus } from '../../src/panel';
 import { daily, onIssueChange } from '../../src/watch';
 import { allAgree, asking, launch, ok } from './launch';
@@ -28,6 +29,24 @@ describe('noticing in the background', () => {
     expect(await onIssueChange(app(l), moved('KET-1'))).toEqual([]);
   });
 
+  it('says nothing on a task in another project, because its readers may not know about this plan', async () => {
+    const l = await launch(({ jira }) => { jira.project('PUB').task('PUB-1', { summary: 'Poster', assignee: 'ben', start: '2027-01-13', due: '2027-01-14' }); jira.links.push({ id: '5', blocker: 'PUB-1', blocked: 'KET-4' }); });
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    l.jira.get('PUB-1').due = '2027-01-19';
+    expect(await onIssueChange(app(l), moved('PUB-1'))).toEqual([]);
+    expect(l.jira.comments('PUB-1')).toEqual([]);
+    // Whoever opens the plan does see it.
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toMatchObject([{ task: 'PUB-1' }]);
+  });
+
+  it('does not blame a task whose delay changes nothing for the date', async () => {
+    const l = await launch();
+    l.jira.get('KET-5').due = '2027-01-13';
+    l.jira.get('KET-1').due = '2027-01-08';
+    expect(await onIssueChange(app(l), moved('KET-5'))).toEqual([]);
+    expect(await onIssueChange(app(l), moved('KET-1'))).toEqual(['KET-1']);
+  });
+
   it('does not take its own save for a slip', async () => {
     const l = await launch();
     const rescue = await allAgree(l, await asking(l));
@@ -46,6 +65,15 @@ describe('noticing in the background', () => {
     l.jira.links.push({ id: '1', blocker: 'KET-4', blocked: 'KET-2' });
     await expect(daily(app(l))).resolves.toBeUndefined();
   });
+});
+
+it('finds the same lateness as the full calculation', async () => {
+  const l = await launch();
+  const { plan } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+  for (const { id } of plan.tasks) for (const days of [1, 2, 3, 5, 8]) {
+    const { result } = await ok('tryslip', l.as('boss'), { plan: l.plan, slip: { task: id, days } });
+    expect(daysMissed(plan, [{ task: id, days }]), `${id} ${days}`).toBe(result.kind === 'on-track' ? 0 : result.without.daysLate);
+  }
 });
 
 describe('the daily check', () => {
