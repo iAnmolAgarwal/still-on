@@ -1,0 +1,65 @@
+# Still On
+
+**When a Jira task slips, Still On asks who can save the date.**
+
+You promised a date. Then one task runs late, and somebody asks: "Is it still on?" Still On is a Jira app for that moment. It shows up to three ways to still make your date, with what each one costs and what people would give up. You pick one, and Still On asks only the people it affects, on their own Jira tasks. They can say yes, no, or "yes, if…". After a no, it keeps the other answers and looks for another way. Your dates in Jira change only after everyone in the plan has agreed and you press Save.
+
+Built on Atlassian Forge for [Codegeist 2026](https://codegeist2026.devpost.com). It runs on Atlassian, with no server of its own and no external addresses.
+
+## Try it in two minutes
+
+1. Install the app on a Jira Cloud site. The site can be empty.
+2. Open a project and choose **Still On** in its navigation.
+3. Press **Try it with a sample launch**. You get a kettle launch with 28 tasks, and one of them is already late.
+4. Choose a plan, ask the people, and answer for them with the **Demo only** buttons. Let Mei say no and see what happens.
+
+**Remove the sample** deletes only the tasks it added.
+
+## Ask it from your own AI agent
+
+Still On gives five tools to other AI agents through Atlassian's MCP server:
+
+| Tool | What an agent can find out or do |
+| --- | --- |
+| `still-on-check-slip` | Does this delay break the date? |
+| `still-on-list-repairs` | What would still save it, what does it cost, and who has to agree? |
+| `still-on-what-if` | What would happen if this person said no? |
+| `still-on-start-asking` | Send the questions, once a person has chosen a plan |
+| `still-on-read-rescue` | Who has answered, and is it saved? |
+
+An agent can't answer for a person and can't save to Jira. There is no tool for either, and `src/calls.ts` refuses such a call from an AI. You can check that in a few seconds:
+
+```
+npm ci && npx vitest run tests/forge/ai-limits.test.ts
+```
+
+[`skills/`](skills/README.md) has an open skill file for Claude Code, Claude, Codex and Cursor, and the steps to connect. In a trial on the sample, Claude Sonnet 5.6 got 21 requests, twice each, and Opus judged the answers without knowing which version it was reading. With the first four tools, 30 of 42 answers were good. With the five tools and the skill, all 42 were. Five of the requests were written for what the new version added. You can run it again with [`tests/agents/trial.ts`](tests/agents/trial.ts).
+
+## How it finds a plan
+
+No AI model calculates anything. `core/` is a search over the changes that people have written down: a shorter task, a skipped one, a handover, an overlap, or a task that moves to a later day. It looks for the plan that hurts people least, proves that the result is right, and says so honestly if no plan makes the date. The rules are in [docs/ENGINE.md](docs/ENGINE.md). A slower, separate program tries every combination, and the tests compare the two on 6,500 random plans.
+
+## The code
+
+| Folder | What is in it |
+| --- | --- |
+| `core/` | The calculation. It knows nothing about Jira |
+| `src/` | Everything between Jira and the calculation: reading, asking, saving, undoing, the AI tools |
+| `static/app/` | The page in the project and the panel on a task |
+| `skills/` | The skill for other AI agents |
+| `tests/` | Tests against a stand-in for Jira, and trials with a real AI model |
+| `docs/FORGE.md` | Modules, permissions, how to deploy, and what real Jira did differently |
+
+```
+npm ci
+npm test
+npm run typecheck
+```
+
+## What it can't do yet
+
+It counts Monday to Friday and doesn't know about holidays. It is in English only, and it only knows what people tell it and what similar finished tasks suggest. No team has used it for a real launch yet.
+
+## Licence
+
+The skill in `skills/` is open source under the MIT licence. Copyright for everything else stays with the author.

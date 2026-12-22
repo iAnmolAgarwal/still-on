@@ -1,5 +1,5 @@
 /**
- * The shared shape of Plan B. Pure data: no Jira, no Forge, no React in core/.
+ * The shared shape of Still On. Pure data: no Jira, no Forge, no React in core/.
  * Every other part (engine, Forge functions, page, Rovo and MCP tools) speaks these types.
  */
 

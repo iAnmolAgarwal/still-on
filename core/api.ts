@@ -34,7 +34,7 @@ export interface Setup {
   /** Where the page is open. */
   projectKey: string; me: PersonId; canEdit: boolean;
   plans: { id: string; title: string; date: Day; tasks: number; demo: boolean }[];
-  /** What is missing before Plan B can read this project, in plain words with one action each. Empty when ready. */
+  /** What is missing before Still On can read this project, in plain words with one action each. Empty when ready. */
   missing: { text: string; action?: 'pick-date' | 'pick-tasks' | 'add-dates' }[];
   /** Set when this person can add the sample here but not delete its tasks. A sentence to show next to that button. */
   cantRemove?: string;

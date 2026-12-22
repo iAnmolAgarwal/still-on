@@ -1,6 +1,7 @@
 ---
 name: still-on
 description: Finds out whether a promised date in Jira still holds when a task is late, compares the least painful ways to still make it, and asks the people those ways affect, with the Still On tools. Use it when somebody says that a task, a supplier or a person is late or takes longer than planned, asks whether a launch, a release or an event is still on, asks what happens if a colleague says no, wants to know who still has to agree, or asks you to save the agreed plan or to answer for a colleague. Needs the Still On app on the Jira site and its tools connected through the Atlassian MCP server.
+license: MIT
 compatibility: Needs the five Still On tools from https://mcp.atlassian.com/forge/54f414a8-60e3-48c9-8c0e-618c7dcc03c9
 ---
 
