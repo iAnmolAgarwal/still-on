@@ -235,7 +235,7 @@ async function askPeople(caller: Caller, plan: Plan, record: RescueRecord): Prom
   const quiet = [...new Set(open.map((o) => o.change.task))].filter((k) => record.quiet?.includes(k));
   const log = quiet.length ? [...record.log, { at: now.toISOString(), who: 'plan-b' as const, tasks: quiet, text: `There is no comment on ${quiet.join(', ')}, because the person who started this may not comment there. The question is in the Still On panel on the task.` }] : record.log;
   const next = { ...record, log, asked: [...record.asked, ...open.map((o) => o.id)], nudgedAt: now.getTime(), version: record.version + 1 };
-  const written = await writeRescue(caller.world.store, next, next.nudgedAt);
+  const written = await writeRescue(caller.world.store, next, next.nudgedAt, true);
   if (!written) return (await readRescue(caller.world.store, record.id))!;
   await postQuestions(caller, plan, record, open, '');
   return written;
@@ -317,8 +317,8 @@ async function openRescue(caller: Caller, id: unknown, version: unknown, door: '
 }
 
 /** Writes the next version, or tells the caller that somebody was faster. */
-async function advance(caller: Caller, view: View, record: RescueRecord): Promise<RescueRecord> {
-  const next = await writeRescue(caller.world.store, { ...record, version: record.version + 1 }, caller.world.now().getTime());
+async function advance(caller: Caller, view: View, record: RescueRecord, finishing = false): Promise<RescueRecord> {
+  const next = await writeRescue(caller.world.store, { ...record, version: record.version + 1 }, caller.world.now().getTime(), finishing);
   if (next) return next;
   const latest = (await readRescue(caller.world.store, record.id))!;
   throw new Stop({ code: 'stale', text: 'Somebody else was faster. Here is how it stands now.', latest: hider(view, everyOption(latest)).rescue(latest) });
@@ -418,14 +418,15 @@ const save: Handler<'save'> = async (caller, asked) => {
   if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to save.`);
 
   const plan = toPlan(view);
-  const lock = (r: RescueRecord, askedWith: number) => advance(caller, view, { ...r, busy: { what: 'save' as const, at: world.now().getTime() }, askedWith });
+  // A save that died has to be finished however large it is. A new one has to leave room first.
+  const lock = (r: RescueRecord, askedWith: number) => advance(caller, view, { ...r, busy: { what: 'save' as const, at: world.now().getTime() }, askedWith }, !!r.busy);
   const { conflicts } = compare(record, view, plan);
   if (conflicts.length) {
     // A save that died can have written something already. That goes back first, because what it was part of no longer holds.
     const { busy: _, askedWith: __, ...rest } = record.busy ? await lock(record, record.askedWith!) : record;
     const left = record.busy ? await putBack(caller, record.edits) : [];
     if (record.busy) await rememberOwed(caller, view, left);
-    const next = await askPeople(caller, plan, await advance(caller, view, { ...upToDate(rest, view, plan, at), edits: [] }));
+    const next = await askPeople(caller, plan, await advance(caller, view, { ...upToDate(rest, view, plan, at), edits: [] }, !!record.busy));
     throw new Stop({ code: 'conflict', text: `${conflictText(conflicts)}${left.length ? leftText(left, plan) : ''}`, conflicts, ...(left.length ? { left: left as JiraEdit[] } : {}), latest: hider(view, everyOption(next)).rescue(next) } as Problem);
   }
   let edits = record.edits;
@@ -445,7 +446,7 @@ const save: Handler<'save'> = async (caller, asked) => {
     const { busy: _, askedWith, ...rest } = mine;
     const text = `${done.why.text}${done.left.length ? leftText(done.left, plan) : done.began ? ' Everything Still On had already changed was put back.' : ''}`;
     await rememberOwed(caller, view, done.left);
-    const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: [...done.left, ...('conflicts' in done.why ? done.why.conflicts : [])].map((e) => e.task), text: `Saving stopped. ${text}` }] });
+    const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: [...done.left, ...('conflicts' in done.why ? done.why.conflicts : [])].map((e) => e.task), text: `Saving stopped. ${text}` }] }, true);
     throw new Stop({ ...done.why, text, ...(done.left.length ? { left: done.left as JiraEdit[] } : {}), latest: hider(view, everyOption(failed)).rescue(failed) } as Problem);
   }
   // Before the save counts as done. If this dies in between, saving again repeats it.
@@ -455,7 +456,7 @@ const save: Handler<'save'> = async (caller, asked) => {
   const saved = await advance(caller, view, {
     ...rest, stage: 'saved', edits, record: { undoUntil },
     log: [...mine.log, { at, who: caller.person, text: `Saved ${edits.length} ${edits.length === 1 ? 'change' : 'changes'} to Jira.` }],
-  });
+  }, true);
   return finishSave(caller, view, saved);
 };
 
@@ -523,7 +524,7 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
       const now = caller.world.now();
       const at = now.toISOString();
       const wanted = { ...record, told: [...record.told, ...told], version: record.version + 1, record: { ...record.record, ...(page && 'url' in page ? { pageUrl: page.url } : {}) }, log: [...record.log, ...news.map((n) => ({ at, who: 'plan-b' as const, ...n }))] };
-      next = (await writeRescue(caller.world.store, wanted, now.getTime())) ?? (await readRescue(caller.world.store, record.id))!;
+      next = (await writeRescue(caller.world.store, wanted, now.getTime(), true)) ?? (await readRescue(caller.world.store, record.id))!;
     }
   }
   return { rescue: hider(view, everyOption(next)).rescue(next), edits: next.edits as JiraEdit[], ...(note ? { note } : {}) };
@@ -539,12 +540,12 @@ const undo: Handler<'undo'> = async (caller, asked) => {
   if (record.stage !== 'saved') throw stop('bad-input', 'There is nothing to undo, because nothing was saved.');
   if (record.record?.undoUntil && at > record.record.undoUntil) throw stop('bad-input', `Undo was possible until ${record.record.undoUntil.slice(0, 10)}. Change the dates in Jira instead.`);
   if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to undo this.`);
-  const mine = await advance(caller, view, { ...record, busy: { what: 'undo', at: world.now().getTime() } });
+  const mine = await advance(caller, view, { ...record, busy: { what: 'undo', at: world.now().getTime() } }, true);
   const { busy: _, ...rest } = mine;
   let conflicts: Conflict[];
   try { conflicts = await undoAll(caller, record.edits); } catch (error) {
     const why = explain(error, 'put everything back');
-    const failed = await advance(caller, view, { ...rest, log: [...mine.log, { at, who: 'plan-b', text: `Undo stopped halfway. ${why.problem.text}` }] });
+    const failed = await advance(caller, view, { ...rest, log: [...mine.log, { at, who: 'plan-b', text: `Undo stopped halfway. ${why.problem.text}` }] }, true);
     throw new Stop({ ...why.problem, text: `${why.problem.text} Some changes may already be back. Undo again to finish; it only does what is missing.`, latest: show.rescue(failed) } as Problem);
   }
   const names = namesFrom(toPlan(view));
@@ -553,7 +554,7 @@ const undo: Handler<'undo'> = async (caller, asked) => {
   const undone = await advance(caller, view, {
     ...rest, stage: 'undone',
     log: [...mine.log, { at, who: caller.person, tasks: kept, text: conflicts.length ? `Undid the save. Left alone, because somebody changed it since: ${conflicts.map((c) => `${c.task} (${c.field})`).join(', ')}.` : 'Undid the save. Jira is as it was before.' }],
-  });
+  }, true);
   const back = record.edits.filter((e) => !conflicts.some((c) => c.task === e.task && c.field === e.field));
   const tasks = [...new Set(back.map((e) => e.task))];
   const quiet = await mayNotComment(caller, tasks.map((k) => view.tasks.get(k))).catch(() => tasks);
@@ -574,7 +575,7 @@ const drop: Handler<'drop'> = async (caller, asked) => {
   // Somebody who can't see a task can't put it back either, and would never hear about it.
   if (view.incomplete && view.record.owed?.length) throw stop('not-allowed', `${INCOMPLETE} An earlier save left something there, so somebody who can see all of it has to drop this.`);
   await clearOwed(caller, view);
-  const next = await advance(caller, view, { ...record, stage: 'dropped', log: [...record.log, { at: caller.world.now().toISOString(), who: caller.person, text: 'Dropped. Nothing in Jira was changed.' }] });
+  const next = await advance(caller, view, { ...record, stage: 'dropped', log: [...record.log, { at: caller.world.now().toISOString(), who: caller.person, text: 'Dropped. Nothing in Jira was changed.' }] }, true);
   return hider(view, everyOption(next)).rescue(next);
 };
 

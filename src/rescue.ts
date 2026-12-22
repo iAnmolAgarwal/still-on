@@ -28,6 +28,7 @@ export function changedTasks(before: Record<TaskId, Fact>, view: View): TaskId[]
   return [...Object.keys(before).filter((k) => !same(before[k], now[k]) && (now[k] || matters(before[k]))), ...Object.keys(now).filter((k) => !before[k] && matters(now[k]))].sort();
 }
 
+const MOST_LINES = 10;
 const STATUS = { todo: 'to do', doing: 'in progress', done: 'done' } as Record<string, string>;
 const says = (f: Fact | undefined, names: Names) => (f ? [`${f.start ?? '?'} to ${f.end ?? '?'}`, names.person(f.owner), f.skipped ? 'skipped' : STATUS[f.status] ?? f.status].join(', ') : 'no longer there');
 
@@ -49,7 +50,9 @@ export function catchUp(record: RescueRecord, view: View, plan: Plan, at: string
   const lost = new Set(direct.flatMap((a) => (a.verdict === 'counter' ? [a.offer.id] : [])));
   const dropped = record.answers.filter((a) => direct.includes(a) || lost.has(a.option));
   const moved = notice(view).find((s) => s.task === record.slip.task);
-  const log = [...changed].map((k) => ({ at, who: 'plan-b' as const, tasks: [k], text: record.facts[k] ? `${names.task(k)} changed in Jira: ${says(record.facts[k], names)} → ${says(now[k], names)}.` : `${names.task(k)} is new in this plan: ${says(now[k], names)}.` }));
+  const keys = [...changed];
+  // After a change to many tasks at once, a line for each would tell nobody anything.
+  const log: RescueRecord['log'] = keys.length > MOST_LINES ? [{ at, who: 'plan-b', tasks: keys, text: `${keys.length} tasks changed in Jira: ${keys.slice(0, MOST_LINES).join(', ')} and ${keys.length - MOST_LINES} more.` }] : keys.map((k) => ({ at, who: 'plan-b', tasks: [k], text: record.facts[k] ? `${names.task(k)} changed in Jira: ${says(record.facts[k], names)} → ${says(now[k], names)}.` : `${names.task(k)} is new in this plan: ${says(now[k], names)}.` }));
   for (const a of dropped) {
     const option = optionOf(a)!;
     log.push({ at, who: 'plan-b', tasks: tasksIn(option.change), text: `${names.person(a.person)}'s yes no longer counts, because it was about a task that changed: ${changeText(option.change, names)}.` });

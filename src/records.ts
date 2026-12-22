@@ -2,6 +2,7 @@ import type { Rescue } from '../core/api';
 import type { Calendar, Day, Goal, Option, Person, PersonId, TaskId } from '../core/types';
 import type { Seen } from './jira';
 import type { Store } from './ports';
+import { stop } from './trouble';
 
 /** What Still On remembers about a plan. Dates, owners and links stay in Jira and are read fresh every time. */
 export interface PlanRecord {
@@ -131,11 +132,19 @@ export async function readRescue(store: Store, id: unknown): Promise<RescueRecor
  * key were free again, its write would go through and bring back answers people have changed since. No call lives this long.
  */
 const KEEP_VERSIONS = 15 * 60_000;
-/** Writes the next version and returns it as stored, or null when somebody else already wrote it. */
-export async function writeRescue(store: Store, record: RescueRecord, at: number): Promise<RescueRecord | null> {
+/** Storage takes 240 KiB per value. */
+const MOST_BYTES = 240 * 1024;
+/** Kept free until Jira is being changed, so there is always room to store how that went and what undo needs. */
+const TO_FINISH = 40 * 1024;
+/**
+ * Writes the next version and returns it as stored, or null when somebody else already wrote it. `finishing` is
+ * for what has to be stored because Jira was changed, or to get rid of the rescue.
+ */
+export async function writeRescue(store: Store, record: RescueRecord, at: number, finishing = false): Promise<RescueRecord | null> {
   const written = record.written ?? [];
   const old = written.filter((w) => w.version <= record.version - 2 && at - w.at > KEEP_VERSIONS);
   const next = { ...record, written: [...written.filter((w) => !old.includes(w)), { version: record.version, at }] };
+  if (new TextEncoder().encode(JSON.stringify(next)).length > MOST_BYTES - (finishing ? 0 : TO_FINISH)) throw stop('too-big', "This rescue has grown too large to store, so nothing was changed. Drop it, make the plan's search narrower, and start again.");
   if (!(await store.claim(rescueKey(record.id, record.version), next))) return null;
   await store.set(headKey(record.id), record.version);
   if (old.length) await store.remove(old.map((w) => rescueKey(record.id, w.version)));
