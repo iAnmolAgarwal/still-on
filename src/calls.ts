@@ -6,7 +6,7 @@ import { PlanError, suggestions, solve } from './engine';
 import { hider, INCOMPLETE, tasksIn } from './hide';
 import { ask, fetchTasks, few, lacking, myPermissions, searchTasks, type Seen } from './jira';
 import { recordPage } from './page';
-import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, type View } from './plan';
+import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, wholeProject, type View } from './plan';
 import { path, type Caller } from './ports';
 import { same } from './same';
 import { addSample, removeSample } from './sample';
@@ -58,14 +58,15 @@ const setup: Handler<'setup'> = async (caller) => {
   const key = caller.projectKey;
   if (!key) throw stop('bad-input', 'Open Still On from a Jira project.');
   const { store } = caller.world;
-  const [may, ids, open] = await Promise.all([
+  const [may, ids] = await Promise.all([
     myPermissions(caller, key, ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'CREATE_ISSUES']),
     store.get<string[]>(plansIn(key)),
-    searchTasks(caller, 'user', `project = "${key}" AND statusCategory != Done ORDER BY duedate ASC`, 100),
   ]);
   // An AI can name any project, so the names of its plans are only for people who can open it.
   if (!may.has('BROWSE_PROJECTS')) throw stop('not-found', "Still On can't find that project, or you don't have access to it.");
   const records = [...(await store.getMany<PlanRecord>((ids ?? []).map((id) => `plan:${id}`))).values()];
+  // Only needed to say how to begin.
+  const open = records.length ? { tasks: [], more: false } : await searchTasks(caller, 'user', `project = "${key}" AND statusCategory != Done ORDER BY duedate ASC`, 100);
   const missing: Api['setup']['reply']['missing'] = [];
   const undated = open.tasks.filter((t) => !datesOf(t)).length;
   const total = open.tasks.length;
@@ -106,7 +107,7 @@ const createPlan: Handler<'createPlan'> = async (caller, asked) => {
   const title = textIn(asked.title, 'a name for the plan', 80);
   const date = dayFrom(asked.date, 'The date');
   const goalTask = asked.goalTask ? textIn(asked.goalTask, 'the goal task', 40).toUpperCase() : null;
-  const jql = asked.jql ? textIn(asked.jql, 'the search', 10_000) : `project = "${key}" AND (statusCategory != Done OR updated >= -60d)`;
+  const jql = asked.jql ? textIn(asked.jql, 'the search', 10_000) : wholeProject(key);
   // It would find other tasks for every person, so two people would argue about two different plans.
   if (/currentUser\s*\(/i.test(jql)) throw stop('bad-input', 'This search uses currentUser(), which means something else for each person. Name the people instead.');
   const picked = pickedKeys(jql);
@@ -122,6 +123,12 @@ const createPlan: Handler<'createPlan'> = async (caller, asked) => {
   const [me, project] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/myself`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${key}`)]);
   const timeZone = me.timeZone ?? 'UTC';
   if (date < dayIn(timeZone, caller.world.now())) throw stop('bad-input', 'That date has already passed. Pick the date you still have to make.');
+  if (picked) {
+    // Said here, before the app looks at them: whether a hidden task is open or due is nobody's business either.
+    const visible = new Set((await fetchTasks(caller, 'user', picked)).map((t) => t.key));
+    const absent = picked.filter((k) => !visible.has(k));
+    if (absent.length) throw stop('not-found', `Jira can't find ${absent.slice(0, 5).join(', ')}${absent.length > 5 ? ` and ${absent.length - 5} more` : ''}, or you can't see ${absent.length === 1 ? 'it' : 'them'}.`);
+  }
   let own: TaskId[] = picked ?? [];
   if (goalTask) {
     const [found] = await fetchTasks(caller, 'user', [goalTask]);

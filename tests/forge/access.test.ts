@@ -119,3 +119,69 @@ describe('keys and titles of hidden tasks', () => {
     expect(JSON.stringify(await ok('readPlan', l.as('dan'), { plan: l.plan }))).not.toMatch(SECRET);
   });
 });
+
+describe('making a plan', () => {
+  it("does not say anything about tasks somebody can't see, however they are named", async () => {
+    const l = await launch(({ jira }) => {
+      jira.project('HR', { name: 'People', hiddenFrom: new Set(['dan']) });
+      jira.task('HR-1', { summary: 'Prepare layoffs', assignee: 'ben', start: '2027-01-11', due: '2027-01-12' });
+      jira.task('HR-2', { summary: 'Party', assignee: 'ben' });
+    });
+    const make = (jql: string) => problem('createPlan', l.as('dan'), { title: 'x', date: '2027-01-15', jql });
+    // The same words for a hidden task that is due, one that is not, and one that does not exist.
+    const [due, undated, absent] = [await make('key in (HR-1)'), await make('key in (HR-2)'), await make('key in (HR-9)')];
+    expect(due.text.replace('HR-1', '?')).toBe(absent.text.replace('HR-9', '?'));
+    expect(undated.text.replace('HR-2', '?')).toBe(absent.text.replace('HR-9', '?'));
+    expect(await make('key in (KET-2, HR-1)')).toMatchObject({ code: 'not-found' });
+    // A search of their own runs with their eyes only, also when somebody who sees more could find something.
+    const mine = await ok('createPlan', l.as('dan'), { title: 'Mine', date: '2027-01-15', jql: 'summary ~ "layoffs*" OR key = "KET-2"'.replace(/ OR .*/, '') + ' AND statusCategory != Done' }).catch((e: Error) => e.message);
+    expect(mine).toContain('None of the tasks found');
+  });
+
+  it("counts tasks a security level hides from this person, and says that the picture is incomplete", async () => {
+    const l = await launch();
+    l.jira.task('KET-9', { summary: 'Secret supplier', assignee: 'cara', start: '2027-01-14', due: '2027-01-15' });
+    l.jira.get('KET-9').hiddenFrom = new Set(['dan']);
+    const reply = await ok('readPlan', l.as('dan'), { plan: l.plan });
+    expect(reply.incomplete).toContain('incomplete');
+    expect(JSON.stringify(reply)).not.toMatch(/KET-9|supplier/);
+  });
+});
+
+describe('people outside the project', () => {
+  /** Olga owns a task in another project that the launch waits for, and can't open the launch's own project. */
+  const outside = async () => {
+    const l = await launch(({ jira }) => {
+      jira.person('olga', 'Olga').project('OPS', { name: 'Operations' });
+      jira.projects.get('KET')!.hiddenFrom.add('olga').add('rob');
+      jira.task('OPS-1', { summary: 'Clear customs', assignee: 'olga', start: '2027-01-07', due: '2027-01-12' });
+      jira.links.push({ id: '81', blocker: 'KET-1', blocked: 'OPS-1' }, { id: '82', blocker: 'OPS-1', blocked: 'KET-3' });
+    });
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    const quick = await ok('recordOption', l.as('boss'), { task: 'OPS-1', change: { kind: 'shorten', task: 'OPS-1', days: 2 }, hurt: 1, loses: 'Express fee' });
+    return { l, quick };
+  };
+
+  it('can answer the question they were asked, and learn nothing else', async () => {
+    const { l, quick } = await outside();
+    const rescue = await asking(l);
+    expect(rescue.chosen!.toAsk).toContain('olga');
+    const task = await ok('readTask', l.as('olga', 'OPS'), { task: 'OPS-1' });
+    expect(task.question!.option.id).toBe(quick.id);
+    expect(JSON.stringify(task)).not.toMatch(/KET|brochures|Autumn/i);
+    const { rescue: next } = await say(l, task.question!.rescue, 'olga', quick.id, { verdict: 'yes' }, l.as('olga', 'OPS'));
+    expect(JSON.stringify(next)).not.toMatch(/KET|brochures|Autumn/i);
+    expect((await now(l)).answers.map((a) => a.person)).toEqual(['olga']);
+    // Changing her mind stays possible.
+    const again = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    await say(l, again.rescue!, 'olga', quick.id, { verdict: 'no', reason: 'No van' }, l.as('olga', 'OPS'));
+  });
+
+  it('get the same answer for a real plan and a made-up one, whatever is wrong with it', async () => {
+    const { l } = await outside();
+    const writes = l.store.bytesWritten;
+    const absent = await problem('readPlan', l.as('rob', 'OPS'), { plan: 'nope' });
+    expect(await problem('readPlan', l.as('rob', 'OPS'), { plan: l.plan })).toEqual(absent);
+    expect(l.store.bytesWritten).toBe(writes);
+  });
+});

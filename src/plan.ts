@@ -4,7 +4,7 @@ import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } fr
 import type { Caller } from './ports';
 import { addTo, plansWatching, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
 import { same } from './same';
-import { stop } from './trouble';
+import { JiraRefused, stop } from './trouble';
 
 export const MOST_TASKS = 500;
 const CHAIN_ROUNDS = 5;
@@ -31,16 +31,26 @@ export interface View {
 
 const quoted = (value: string) => `"${value.replace(/["\\]/g, '\\$&')}"`;
 
+/** What a plan looks at unless somebody writes a search of their own: everything open, and what was finished lately. */
+export const wholeProject = (key: string) => `project = ${quoted(key)} AND (statusCategory != Done OR updated >= -60d)`;
+
 /** Open work of these people in other projects, from today until a while after the date. */
-function elsewhereJql(record: PlanRecord, owners: PersonId[], today: Day) {
-  return `assignee in (${owners.map(quoted).join(', ')}) AND statusCategory != Done AND project != ${quoted(record.project)} AND duedate >= ${quoted(today)} ORDER BY duedate ASC`;
+function elsewhereJql(owners: PersonId[], today: Day, except: string | null) {
+  return `assignee in (${owners.map(quoted).join(', ')}) AND statusCategory != Done${except ? ` AND project != ${quoted(except)}` : ''} AND duedate >= ${quoted(today)} ORDER BY duedate ASC`;
 }
+/** Jira refuses a search that names a project the caller can't open. */
+const unlessRefused = <T>(work: Promise<T>, otherwise: () => T | Promise<T>): Promise<T> => work.catch((error) => {
+  if (error instanceof JiraRefused && !error.busy) return otherwise();
+  throw error;
+});
+const NOTHING = { tasks: [] as Seen[], more: false };
 
 /**
  * Reads the plan twice, as the person and as the app. The difference between the two is what the person
  * may not see: it takes part in the calculation, and shows up only as "this picture is incomplete".
+ * With `insideOnly`, somebody who can't open the plan's project gets the same refusal as for a plan that doesn't exist.
  */
-export async function look(caller: Caller, record: PlanRecord, rescue: RescueRecord | null = null): Promise<View> {
+export async function look(caller: Caller, record: PlanRecord, rescue: RescueRecord | null = null, insideOnly = false): Promise<View> {
   const today = dayIn(record.timeZone, caller.world.now());
   const byApp = new Map<TaskId, Seen>();
   const byPerson = new Map<TaskId, Seen>();
@@ -55,11 +65,19 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
     keep(byPerson, asPerson);
   };
 
-  const [may, found] = await Promise.all([
-    myPermissions(caller, record.project, ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'DELETE_ISSUES', 'LINK_ISSUES']),
-    record.jql ? searchTasks(caller, 'user', record.jql, MOST_TASKS) : { tasks: [], more: false },
+  const permissions = myPermissions(caller, record.project, ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'DELETE_ISSUES', 'LINK_ISSUES']);
+  const [may, asPerson, asApp] = await Promise.all([
+    permissions,
+    // People can be asked about a task of theirs without being able to open the plan's project.
+    record.jql ? searchTasks(caller, 'user', record.jql, MOST_TASKS).catch(async (error) => { if (error instanceof JiraRefused && !error.busy && !(await permissions).has('BROWSE_PROJECTS')) return NOTHING; throw error; }) : NOTHING,
+    // The app also finds what a security level hides from this person. Not for a search somebody wrote: "is the
+    // picture incomplete" would then answer any question about tasks they may not see.
+    record.jql === wholeProject(record.project) ? unlessRefused(searchTasks(caller, 'app', record.jql, MOST_TASKS), () => NOTHING) : NOTHING,
     load([...record.own, ...record.elsewhere]),
   ]);
+  const inside = may.has('BROWSE_PROJECTS');
+  if (insideOnly && !inside) throw noPlan();
+  const found = { tasks: [...asPerson.tasks, ...asApp.tasks], more: asPerson.more || asApp.more };
   if (found.more) throw stop('too-big', `This plan's search finds more than ${MOST_TASKS} tasks. Make the search narrower, for example by leaving out finished work.`);
   const own = new Set([...record.own, ...found.tasks.map((t) => t.key)]);
   await load(own);
@@ -67,8 +85,9 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   const owners = [...new Set([...own].map((k) => (byApp.get(k) ?? byPerson.get(k))?.owner).filter((o): o is string => !!o && !o.startsWith('demo:')))].sort();
   const elsewhere = new Set(record.elsewhere);
   if (owners.length && !record.sample) {
-    const jql = elsewhereJql(record, owners, today);
-    const [asPerson, asApp] = await Promise.all([searchTasks(caller, 'user', jql, MOST_TASKS), searchTasks(caller, 'app', jql, MOST_TASKS)]);
+    // Whoever can't open this project doesn't see its tasks anyway, so for them it need not be named.
+    const search = (as: 'user' | 'app') => unlessRefused(searchTasks(caller, as, elsewhereJql(owners, today, record.project), MOST_TASKS), () => searchTasks(caller, as, elsewhereJql(owners, today, null), MOST_TASKS));
+    const [asPerson, asApp] = await Promise.all([search('user'), search('app')]);
     // Leaving one out could give somebody two things to do at once without a word.
     if (asPerson.more || asApp.more) throw stop('too-big', `The people in this plan have more than ${MOST_TASKS} open tasks in other projects, too many to check that nobody gets two things at once. Make the plan's search narrower, so it covers fewer people.`);
     [...asPerson.tasks, ...asApp.tasks].forEach((t) => elsewhere.add(t.key));
@@ -76,7 +95,7 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   }
   for (let round = 0; round < CHAIN_ROUNDS; round++) {
     const known = (k: TaskId) => byApp.has(k) || byPerson.has(k);
-    const next = [...byApp.values(), ...byPerson.values()].flatMap((t) => t.blockers.map((b) => b.key)).filter((k) => !known(k));
+    const next = [...new Set([...byApp.values(), ...byPerson.values()].flatMap((t) => t.blockers.map((b) => b.key)))].filter((k) => !known(k));
     if (!next.length) break;
     if (byApp.size + next.length > MOST_TASKS * 2) throw stop('too-big', 'This plan is connected to too many tasks to calculate. Choose one task as the goal, so Still On only follows what leads to it.');
     await load(next);
@@ -90,9 +109,13 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
     record, rescue, tasks, today, may,
     visible: new Set(byPerson.keys()),
     incomplete: [...tasks.keys()].some((k) => !byPerson.has(k)),
-    inside: may.has('BROWSE_PROJECTS'),
+    inside,
   };
-  await remember(caller, view, [...own].filter((k) => tasks.has(k)), [...elsewhere].filter((k) => tasks.has(k) && !own.has(k) && tasks.get(k)!.status !== 'done'), owed);
+  if (!inside) return view;
+  // Work of the same people, and whatever this plan waits for in other projects, whoever does it.
+  const waitedFor = new Set([...tasks.values()].flatMap((t) => t.blockers.map((b) => b.key)));
+  const outside = [...tasks.values()].filter((t) => !own.has(t.key) && t.status !== 'done' && (elsewhere.has(t.key) || waitedFor.has(t.key))).map((t) => t.key);
+  await remember(caller, view, [...own].filter((k) => tasks.has(k)), outside, owed);
   return view;
 }
 
@@ -135,18 +158,15 @@ async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: Ta
   view.record = next;
 }
 
-export async function openPlan(caller: Caller, id: unknown, rescue?: RescueRecord): Promise<View> {
+/** The same words whether the plan doesn't exist or is hidden, so nobody learns which. */
+const noPlan = () => stop('not-found', "Still On can't find that plan, or you don't have access to its project.");
+
+export async function openPlan(caller: Caller, id: unknown, rescue?: RescueRecord, insideOnly = false): Promise<View> {
   const record = await readPlanRecord(caller.world.store, id);
-  const view = record && (await look(caller, record, rescue ?? (await readCurrent(caller.world.store, record.id))));
-  // The same words whether the plan doesn't exist or is hidden, so nobody learns which.
-  if (!view) throw stop('not-found', "Still On can't find that plan, or you don't have access to its project.");
-  return view;
+  if (!record) throw noPlan();
+  return look(caller, record, rescue ?? (await readCurrent(caller.world.store, record.id)), insideOnly);
 }
-export async function openPlanInside(caller: Caller, id: unknown): Promise<View> {
-  const view = await openPlan(caller, id);
-  if (!view.inside) throw stop('not-found', "Still On can't find that plan, or you don't have access to its project.");
-  return view;
-}
+export const openPlanInside = (caller: Caller, id: unknown): Promise<View> => openPlan(caller, id, undefined, true);
 
 /** The same reading as the core's `tidyPlan`: one date is a one-day task, swapped dates are read the other way round. */
 export function datesOf(task: Seen): { start: Day; end: Day } | null {

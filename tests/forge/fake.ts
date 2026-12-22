@@ -14,6 +14,8 @@ export interface Issue {
   id: string; key: string; project: string; summary: string; status: Status; assignee: string | null; due: string | null; start: string | null;
   labels: string[]; components: string[]; type: string; resolved: string | null; properties: Record<string, any>; comments: { author: string; body: any; properties: any[] }[];
   history: { at: string; to: string }[]; indexed: boolean; subtasks: boolean;
+  /** A security level: these people can open the project, but not this task. */
+  hiddenFrom?: Set<string>;
 }
 export interface Project { key: string; name: string; startField: boolean; dueField: boolean; labelsField: boolean; required: string[]; /** Real Jira's edit call ignores screens. With this it refuses fields that aren't on one. */ strictEdit: boolean; lead: string | null; hiddenFrom: Set<string>; cant: Map<string, Set<string>> }
 export interface Seed { summary?: string; status?: Status; assignee?: string | null; due?: string | null; start?: string | null; blockedBy?: string[]; components?: string[]; type?: string; resolved?: string; startedAt?: string; properties?: Record<string, any> }
@@ -82,6 +84,7 @@ export class FakeJira {
     return copy(reply);
   }
 
+  private seesTask(who: string, i: Issue) { return this.sees(who, i.project) && !i.hiddenFrom?.has(who); }
   private sees(who: string, project: string) { const p = this.projects.get(project); return !!p && !p.hiddenFrom.has(who); }
   private may(who: string, project: string, permission: string) { return this.sees(who, project) && !this.projects.get(project)!.cant.get(who)?.has(permission); }
 
@@ -97,7 +100,7 @@ export class FakeJira {
         assignee: i.assignee ? { accountId: i.assignee, displayName: this.people.get(i.assignee) ?? i.assignee } : null,
         duedate: i.due, [START]: i.start,
         // Jira leaves out links to tasks the person can't see, without a word.
-        issuelinks: this.links.flatMap((l): object[] => (l.blocked === i.key && this.sees(who, l.blocker.split('-')[0]!) ? [{ id: l.id, type, inwardIssue: other(l.blocker) }] : l.blocker === i.key && this.sees(who, l.blocked.split('-')[0]!) ? [{ id: l.id, type, outwardIssue: other(l.blocked) }] : [])),
+        issuelinks: this.links.flatMap((l): object[] => (l.blocked === i.key && this.issues.has(l.blocker) && this.seesTask(who, this.get(l.blocker)) ? [{ id: l.id, type, inwardIssue: other(l.blocker) }] : l.blocker === i.key && this.issues.has(l.blocked) && this.seesTask(who, this.get(l.blocked)) ? [{ id: l.id, type, outwardIssue: other(l.blocked) }] : [])),
       },
       properties: Object.fromEntries((asked.properties ?? []).filter((k: string) => k in i.properties).map((k: string) => [k, i.properties[k]])),
     };
@@ -105,7 +108,7 @@ export class FakeJira {
 
   private search(jql: string, who: string): Issue[] {
     const [where] = jql.split(/ ORDER BY /i);
-    const found = [...this.issues.values()].filter((i) => this.sees(who, i.project) && i.indexed && where!.split(' AND ').every((raw) => {
+    const found = [...this.issues.values()].filter((i) => this.seesTask(who, i) && i.indexed && where!.split(' AND ').every((raw) => {
       const c = raw.trim();
       const quoted = [...c.matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
       if (/^project =/.test(c)) return i.project === quoted[0];
@@ -130,7 +133,7 @@ export class FakeJira {
     const url = new URL(r.path, 'https://x.test');
     const body = r.body as any;
     const parts = url.pathname.split('/').map(decodeURIComponent);
-    const visible = (key: string) => { const i = [...this.issues.values()].find((x) => x.key === key || x.id === key); return i && this.sees(who, i.project) ? i : undefined; };
+    const visible = (key: string) => { const i = [...this.issues.values()].find((x) => x.key === key || x.id === key); return i && this.seesTask(who, i) ? i : undefined; };
 
     if (r.product === 'confluence') {
       if (!this.confluence) return no(404);
@@ -152,6 +155,8 @@ export class FakeJira {
     if (at === 'permissions/check') return ok({ projectPermissions: body.projectPermissions.flatMap((g: any) => g.permissions.map((permission: string) => ({ permission, issues: g.issues.filter((id: number) => { const i = visible(String(id)); return i && this.may(who, i.project, permission); }) }))) });
     if (at === 'search/jql') {
       if (/nonsense/.test(body.jql)) return no(400, ["Error in the JQL Query: Expecting operator but got 'nonsense'."]);
+      const hidden = [...body.jql.matchAll(/project !?= "([^"]+)"/g)].map((m: any) => m[1]).find((p: string) => !this.sees(who, p));
+      if (hidden) return no(400, [`The value '${hidden}' does not exist for the field 'project'.`]);
       const all = this.search(body.jql, who);
       const from = Number(body.nextPageToken ?? 0);
       const size = Math.min(body.maxResults, 50);
