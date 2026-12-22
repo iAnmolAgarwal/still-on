@@ -18,21 +18,31 @@ Still On is a Jira app that does this with you. The pictures show the sample tha
 
 If nobody does anything, the kettle launches on 24 March, four working days late.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/1-late-dark.webp"><img src="docs/images/1-late-light.webp" alt="The Still On page: Print the boxes is late, so the launch would move to Wednesday 24 March, four working days late. There are three plans to compare." width="940"></picture>
+
 ### 2. It finds up to three ways to still make it
 
 You see what each one costs and what people would give up. You pick one.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/2-plans-dark.webp"><img src="docs/images/2-plans-light.webp" alt="Three plans side by side. The first costs 640 euros and is the smallest sacrifice, the second costs 180 euros and needs the fewest people, the third costs 1,540 euros and skips no task." width="940"></picture>
 
 ### 3. It asks only the people who can help
 
 Each of them gets one question on their own Jira task. They can say yes, no, or "yes, if…".
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/3-question-dark.webp"><img src="docs/images/3-question-light.webp" alt="The panel on a Jira task asks: Can you finish Box artwork a day sooner? The buttons are Yes, Yes if, and No." width="420"></picture>
+
 ### 4. After a no, nobody starts again
 
 Still On keeps the other answers and looks for another way. Here Mei said no, Jonas and Leo keep their yes, and only Tomas gets a new question.
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/4-no-dark.webp"><img src="docs/images/4-no-light.webp" alt="Mei said no, but you can still make 18 March. Three of four days are won back. Jonas and Leo have agreed, and Tomas has no answer yet." width="940"></picture>
+
 ### 5. Jira changes only when everyone has agreed
 
 Until you save, your team sees the old dates. You can undo a save for seven days.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/5-agreed-dark.webp"><img src="docs/images/5-agreed-light.webp" alt="Save 4 changes to Jira. Until you save, your team still sees the old ones. The button says Save to Jira." width="372"></picture>
 
 Still On runs entirely on Atlassian Forge, with no server of its own and no external addresses. I built it for [Codegeist 2026](https://codegeist2026.devpost.com). [PRIVACY.md](PRIVACY.md) says what it stores.
 
