@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
 import type { Caller } from '../../src/ports';
-import { allAgree, asking, late, launch, ok, problem, say, type Launch } from './launch';
+import { allAgree, asking, late, launch, ok, problem, say, seed, type Launch } from './launch';
 
 describe('asking people', () => {
   it('puts one question on the task of each affected owner, once, and tells Jira to notify them', async () => {
@@ -348,6 +348,23 @@ describe('people who also work for another project', () => {
     jira.project('FAIR', { name: 'Trade show' });
     jira.task('FAIR-1', { summary: 'Print banners', assignee: 'ben', start: '2027-01-13', due: '2027-01-14' });
     jira.task('FAIR-2', { summary: 'Book the stand', assignee: 'ben', start: '2027-01-21', due: '2027-01-22' });
+  });
+
+  const busy = (count: number) => launch(({ jira }) => {
+    jira.project('FAIR', { name: 'Trade show' }).person('zoe', 'Zoe');
+    for (let i = 1; i < count; i++) jira.task(`FAIR-${i}`, { summary: `Call ${i}`, assignee: 'dan', start: '2027-01-05', due: '2027-01-05' });
+    jira.task(`FAIR-${count}`, { summary: 'Print banners', assignee: 'ben', start: '2027-01-13', due: '2027-01-13' });
+  });
+  it('counts every task they have elsewhere, not only the first hundred', async () => {
+    const l = await busy(101);
+    const { plan } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect(plan.tasks.some((t) => t.id === 'FAIR-101')).toBe(true);
+  });
+  it('says so when there are too many to check, instead of leaving some out', async () => {
+    const s = seed();
+    s.jira.project('FAIR');
+    for (let i = 1; i <= 501; i++) s.jira.task(`FAIR-${i}`, { assignee: 'dan', start: '2027-01-05', due: '2027-01-05' });
+    expect(await problem('createPlan', s.as('boss'), { title: 'Launch', date: '2027-01-15' })).toMatchObject({ code: 'too-big', text: expect.stringContaining('more than 500 open tasks in other projects') });
   });
 
   it('shows the work a repair would push back before anybody is asked, and never past the other project\'s last date', async () => {

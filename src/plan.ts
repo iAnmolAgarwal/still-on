@@ -68,7 +68,9 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   const elsewhere = new Set(record.elsewhere);
   if (owners.length && !record.sample) {
     const jql = elsewhereJql(record, owners, today);
-    const [asPerson, asApp] = await Promise.all([searchTasks(caller, 'user', jql, 100), searchTasks(caller, 'app', jql, 100)]);
+    const [asPerson, asApp] = await Promise.all([searchTasks(caller, 'user', jql, MOST_TASKS), searchTasks(caller, 'app', jql, MOST_TASKS)]);
+    // Leaving one out could give somebody two things to do at once without a word.
+    if (asPerson.more || asApp.more) throw stop('too-big', `The people in this plan have more than ${MOST_TASKS} open tasks in other projects, too many to check that nobody gets two things at once. Make the plan's search narrower, so it covers fewer people.`);
     [...asPerson.tasks, ...asApp.tasks].forEach((t) => elsewhere.add(t.key));
     await load(elsewhere);
   }
