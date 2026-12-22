@@ -147,6 +147,7 @@ export class FakeJira {
     }
     const at = url.pathname.replace('/rest/api/3/', '');
     if (at === 'field') return ok([{ id: 'duedate', name: 'Due date', custom: false, schema: { type: 'date' } }, { id: 'customfield_10999', name: 'Start date', custom: true, scope: { type: 'PROJECT' }, schema: { type: 'date' } }, { id: START, name: 'Startdatum', untranslatedName: 'Start date', custom: true, schema: { type: 'date' } }]);
+    if (at === 'serverInfo') return ok({ baseUrl: 'https://kettle.example.com', deploymentType: 'Cloud' });
     if (at === 'myself') return ok({ accountId: who, timeZone: 'Europe/Berlin', displayName: this.people.get(who) });
     if (at === 'user') { const id = url.searchParams.get('accountId')!; return this.people.has(id) ? ok({ accountId: id, displayName: this.people.get(id) }) : no(404); }
     if (at === 'status') return ok(Object.values(STATUS).map((s) => ({ id: s.id, name: s.name, statusCategory: { key: s.key } })));
@@ -183,7 +184,7 @@ export class FakeJira {
       this.links = this.links.filter((l) => l.id !== parts[5]);
       return had === this.links.length ? no(404, ['No issue link']) : ok(null, 204);
     }
-    if (parts[4] === 'project') { const p = this.projects.get(parts[5]!); return p && this.sees(who, p.key) ? ok({ key: p.key, name: p.name }) : no(404); }
+    if (parts[4] === 'project') { const p = this.projects.get(parts[5]!); return p && this.sees(who, p.key) ? ok({ key: p.key, name: p.name, projectTypeKey: 'software' }) : no(404); }
     if (at === 'issue/bulk') return this.bulkCreate(body, who);
     if (parts[4] === 'issue' && parts[5] === 'createmeta') {
       const p = this.projects.get(parts[6]!)!;
@@ -286,7 +287,7 @@ export function site(today: string): Site {
   let ids = 0;
   const world = (person: string): World => ({
     http: async (r) => { await null; clock.now += 5; return jira.request(r, person); },
-    store, now: () => new Date(clock.now), sleep: async (ms) => { slept.push(ms); clock.now += ms; }, id: () => `id${String(++ids).padStart(4, '0')}`,
+    store, now: () => new Date(clock.now), sleep: async (ms) => { slept.push(ms); clock.now += ms; }, id: () => `id${String(++ids).padStart(4, '0')}`, app: () => ({ id: 'still-on', environment: 'test' }),
   });
   jira.today = () => new Date(clock.now).toISOString().slice(0, 10);
   return { jira, store, world, clock, slept, as: (person, project = 'KET', via = 'page') => ({ world: world(person), person, via, projectKey: project, issueKey: null, deadline: clock.now + 15_000 }) };

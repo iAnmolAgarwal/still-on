@@ -34,6 +34,8 @@ export interface World {
   now(): Date;
   sleep(ms: number): Promise<void>;
   id(): string;
+  /** The parts of the page's address that only Forge knows. Null where there is no page, as in the tests. */
+  app(): { id: string; environment: string } | null;
 }
 
 /** Who is calling and through which door. An AI door opens fewer calls (see calls.ts). */

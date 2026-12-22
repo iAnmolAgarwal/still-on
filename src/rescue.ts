@@ -118,7 +118,7 @@ export function upToDate(record: RescueRecord, view: View, plan: Plan, at: strin
 const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 
 /** Stay with the plan people are being asked about if it still works, then with one of the same kind, then the cheapest. */
-function pick(result: RepairResult, before: Repair | null): Repair | null {
+export function pick(result: RepairResult, before: Repair | null): Repair | null {
   if (result.kind !== 'plans') return null;
   return result.repairs.find((r) => before && sameSet(r.options, before.options))
     ?? result.repairs.find((r) => before && r.styles.some((s) => before.styles.includes(s)))

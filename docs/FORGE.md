@@ -134,7 +134,7 @@ Counted by `tests/forge/requests.test.ts`, which fails when a step asks for more
 | Answer | 7 / 7 / 8 | 3 / 7 / 7 |
 | Save | 14 / 12 / 18 | 16 / 12 / 19 |
 
-Checking a delay from Rovo takes 9 / 6 / 7, a confirmed start 11 / 12 / 15, and one changed date in the background 3 / 4 / 5.
+Checking a delay from Rovo takes 9 / 6 / 7, a confirmed start 14 / 14 / 18, and one changed date in the background 3 / 4 / 5.
 
 ## Limits
 

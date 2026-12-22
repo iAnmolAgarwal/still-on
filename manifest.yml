@@ -62,8 +62,9 @@ modules:
         1. Find out which task is late and by how many working days. If the person names a task by words, pass those words. If they don't say how late it is, call still-on-check-slip without the number: Still On may have noticed it already. If the tool then asks for the number, ask the person. Never guess it. "Four days late" means four working days unless they say otherwise.
         2. Call still-on-check-slip. If the date holds, say so and stop.
         3. If the date is missed, call still-on-list-repairs. For each repair say what changes, what is given up, and who would be asked. Say clearly when a change is only a question based on past tasks, not something the owner has offered. The least painful repair is not always the one that costs the least money. Other repairs may work too, so never say these are all.
-        4. Ask which repair they want. Call still-on-start-asking only after the person has clearly said to start, with personConfirmed true.
-        5. To see how it stands, call still-on-read-rescue.
+        4. If the person asks what happens when somebody says no, call still-on-what-if. It only calculates, so say "would", and never report it as an answer.
+        5. Ask which repair they want. Call still-on-start-asking only after the person has clearly said to start, with the repair and proposal values of that repair and personConfirmed true.
+        6. To see how it stands, call still-on-read-rescue.
 
         Rules
         - Use only numbers, dates and names that a tool returned. If no repair works, say so, give the earliest date, and name the question that could change it.
@@ -78,6 +79,7 @@ modules:
       actions:
         - still-on-check-slip
         - still-on-list-repairs
+        - still-on-what-if
         - still-on-start-asking
         - still-on-read-rescue
 
@@ -87,6 +89,7 @@ modules:
       tools:
         - still-on-check-slip
         - still-on-list-repairs
+        - still-on-what-if
         - still-on-start-asking
         - still-on-read-rescue
 
@@ -101,17 +104,17 @@ modules:
           title: Jira project key
           type: string
           required: false
-          description: Key of the Jira project the plan is in, such as KET. It is the part of a task key before the dash. Needed unless the chat is already open in that project.
+          description: Key of the Jira project the plan is in, such as KET. It is the part of a task key before the dash. Leave out if the person didn't name a project. The tool then looks through the plans they can open.
         plan:
           title: Plan
           type: string
           required: false
-          description: Id or part of the title of the plan. Only needed when the project has more than one plan. The tool lists them if it has to ask.
+          description: The value of "plan" from an earlier reply, or part of the plan's title. Leave out if it isn't known. The tool lists the plans if it has to ask.
         task:
           title: Late task
           type: string
           required: false
-          description: Key of the late task, such as KET-7, or words from its title, such as "print brochures". Leave out to use the delay Still On noticed by itself.
+          description: Key of the late task, such as KET-7, or words from its title, such as "print brochures". After the first reply, pass its "taskKey". Leave out to use the delay Still On noticed by itself.
         workingDaysLate:
           title: Working days late
           type: integer
@@ -123,6 +126,47 @@ modules:
       actionVerb: GET
       description: "Lists up to three ways to still make a date after a delay (more can exist): what changes, what is lost, how much it hurts (1 to 5), who must agree. If none works, gives the earliest date. Changes nothing. Pass the same values as to still-on-check-slip."
       inputs: *slip
+    - key: still-on-what-if
+      name: Try what happens if somebody says no
+      function: what-if
+      actionVerb: GET
+      description: "Answers 'What if Mei says no?', before anybody is asked or while people are answering. Recalculates without that person's change and says what would still keep the date and what more it costs, or the earliest date. Asks nobody and stores no answer."
+      inputs:
+        projectKey:
+          title: Jira project key
+          type: string
+          required: false
+          description: The value of "projectKey" from an earlier reply, or the key of the Jira project, such as KET. Leave out if it isn't known.
+        plan:
+          title: Plan
+          type: string
+          required: false
+          description: The value of "plan" from an earlier reply, or part of the plan's title. Leave out if it isn't known. The tool lists the plans if it has to ask.
+        person:
+          title: Person
+          type: string
+          required: false
+          description: Name of the person who might say no, such as Mei. Needed unless change is given.
+        change:
+          title: Change
+          type: string
+          required: false
+          description: The value of "changeId" of one change, to try only that one. Needed unless person is given.
+        repair:
+          title: Repair
+          type: string
+          required: false
+          description: The value of "repair" from still-on-list-repairs, if the question is about that one. Leave out while people are being asked.
+        task:
+          title: Late task
+          type: string
+          required: false
+          description: The value of "taskKey" from an earlier reply, or words from the task's title. Leave out while people are being asked.
+        workingDaysLate:
+          title: Working days late
+          type: integer
+          required: false
+          description: How many working days late that task is. Leave out while people are being asked, or if the person didn't say. Never guess.
     - key: still-on-start-asking
       name: Ask the people a repair affects
       function: start-asking
@@ -133,7 +177,7 @@ modules:
           title: Jira project key
           type: string
           required: false
-          description: Key of the Jira project the plan is in, such as KET. Needed unless the chat is already open in that project.
+          description: The value of "projectKey" from an earlier reply, or the key of the Jira project, such as KET. Leave out if it isn't known.
         plan:
           title: Plan
           type: string
@@ -143,17 +187,22 @@ modules:
           title: Late task
           type: string
           required: true
-          description: Key of the late task, the same as for still-on-list-repairs.
+          description: The value of "taskKey" from still-on-list-repairs.
         workingDaysLate:
           title: Working days late
           type: integer
           required: true
-          description: The same number of working days as for still-on-list-repairs.
+          description: The value of "workingDaysLate" from still-on-list-repairs.
         repair:
           title: Repair
           type: string
           required: true
           description: The value of "repair" of the one the person chose, exactly as still-on-list-repairs returned it. Calling again with the same values asks nobody twice.
+        proposal:
+          title: Proposal
+          type: string
+          required: true
+          description: The value of "proposal" next to that repair. It stands for exactly what the person was shown. If anything has changed since, nobody is asked.
         personConfirmed:
           title: The person said to start
           type: boolean
@@ -169,12 +218,12 @@ modules:
           title: Jira project key
           type: string
           required: false
-          description: Key of the Jira project the plan is in, such as KET. Needed unless the chat is already open in that project.
+          description: The value of "projectKey" from an earlier reply, or the key of the Jira project, such as KET. Leave out if it isn't known.
         plan:
           title: Plan
           type: string
           required: false
-          description: Id or part of the title of the plan. Only needed when the project has more than one plan.
+          description: The value of "plan" from an earlier reply, or part of the plan's title. Leave out if it isn't known. The tool lists the plans if it has to ask.
 
   function:
     - key: calls
@@ -190,6 +239,8 @@ modules:
       handler: index.checkSlip
     - key: list-repairs
       handler: index.listRepairs
+    - key: what-if
+      handler: index.whatIf
     - key: start-asking
       handler: index.startAsking
     - key: read-rescue

@@ -34,6 +34,7 @@ const tool = (run: (caller: Caller, asked: any) => Promise<ai.Said>) => async (p
 };
 export const checkSlip = tool(ai.checkSlip);
 export const listRepairs = tool(ai.listRepairs);
+export const whatIf = tool(ai.whatIf);
 export const startAsking = tool(ai.startAsking);
 export const readRescue = tool(ai.readRescue);
 

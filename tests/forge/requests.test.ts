@@ -27,7 +27,8 @@ const EXPECTED: Record<string, [number, number, number]> = {
   'sample: preview': [3, 5, 5],
   'sample: save': [16, 12, 19],
   'Rovo: check a slip': [9, 6, 7],
-  'Rovo: confirmed start': [12, 12, 15],
+  // Two of these ask Jira for the addresses in the reply. They are kept for an hour.
+  'Rovo: confirmed start': [14, 14, 18],
   'background: one changed date': [3, 4, 5],
 };
 afterAll(() => { if (process.env.SHOW_REQUESTS) process.stdout.write(`${table.map(([what, c]) => `${what.padEnd(40)} ${String(c.jira).padStart(3)} Jira ${String(c.storage).padStart(3)} storage ${String(c.waits).padStart(3)} waits`).join('\n')}\n`); });
@@ -101,7 +102,7 @@ it('counts Rovo and the background', async () => {
   const slip = { task: 'KET-1', workingDaysLate: 2 };
   await cost(l, 'Rovo: check a slip', (as) => ai.checkSlip(as('boss', 'ai'), slip));
   const list: any = await ai.listRepairs(l.as('boss', 'KET', 'ai'), slip);
-  await cost(l, 'Rovo: confirmed start', async (as) => expect(await ai.startAsking(as('boss', 'ai'), { ...slip, repair: list.repairs[0].repair, personConfirmed: true })).toMatchObject({ ok: true }));
+  await cost(l, 'Rovo: confirmed start', async (as) => expect(await ai.startAsking(as('boss', 'ai'), { ...slip, repair: list.repairs[0].repair, proposal: list.repairs[0].proposal, personConfirmed: true })).toMatchObject({ ok: true }));
   const quiet = await launch();
   await ok('readPlan', quiet.as('boss'), { plan: quiet.plan });
   await cost(quiet, 'background: one changed date', (_, world) => onIssueChange(world('app'), { issue: { key: 'KET-5', fields: { project: { key: 'KET' } } }, changelog: { items: [{ field: 'duedate', fieldId: 'duedate' }] } }));

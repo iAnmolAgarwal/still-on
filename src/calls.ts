@@ -6,6 +6,7 @@ import { PlanError, suggestions, solve } from './engine';
 import { hider, INCOMPLETE, tasksIn } from './hide';
 import { ask, fetchTasks, few, lacking, myPermissions, searchTasks, type Seen } from './jira';
 import { recordPage } from './page';
+import { proposalOf } from './proposal';
 import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, watchProjects, wholeProject, type View } from './plan';
 import { once, path, type Caller } from './ports';
 import { same } from './same';
@@ -14,7 +15,7 @@ import {
   isOpen, addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
   valueNow, writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
-import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
+import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, pick, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
 import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
 import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, partsText, questionText, waitsFor, say } from './words';
@@ -180,7 +181,71 @@ const tryslip: Handler<'tryslip'> = async (caller, asked) => {
   return { result: show.result(result), options, ...(displaced.length ? { displaced } : {}), ...incompleteNote(view) };
 };
 
-/** People can still answer it, or it can be saved. */
+const NO_LONGER = 'That plan no longer works, because something changed in Jira. Look at the plans again and pick one.';
+
+const whatIf: Handler<'whatIf'> = async (caller, asked) => {
+  const view = await openPlanInside(caller, asked.plan);
+  const plan = toPlan(view);
+  const at = caller.world.now().toISOString();
+  const running = view.rescue && isOpen(view.rescue) ? inWords(view, () => upToDate(view.rescue!, view, plan, at)) : null;
+  const slip = running?.slip ?? slipIn(asked.slip, hider(view, []).plan(plan));
+  const slips = allSlips(view, slip);
+  const all = running ? [] : await optionsFor(caller, view, plan, slips);
+  // As when somebody tries a delay: only what this person can see. People who are being asked already count either way.
+  const options = running?.options ?? hider(view, all).options(all);
+  const answers = running?.answers ?? [];
+  const now = running ? null : inWords(view, () => solve(plan, slips, options, []));
+  const listed = now?.kind === 'plans' ? now.repairs : [];
+  const before = running ? running.chosen : asked.repair ? listed.find((r) => r.id === asked.repair) : listed[0] ?? null;
+  if (before === undefined) throw stop('bad-input', NO_LONGER);
+  const every = everyOption({ options, answers });
+  // Without a chosen repair, the question is about every change this person would be asked for in any of them.
+  const inPlay = new Set(running || asked.repair ? before?.options : listed.flatMap((r) => r.options));
+  const refused = every.filter((o) => inPlay.has(o.id) && (asked.change ? o.id === asked.change : !!asked.person) && (!asked.person || o.ask.includes(asked.person)))
+    .map((o) => ({ option: o.id, person: asked.person ?? o.ask[0]! }));
+  let then = answers;
+  for (const { option, person } of refused) {
+    // Taking back an offer of their own is a no to the question it answered.
+    const offer = then.find((a) => a.verdict === 'counter' && a.offer.id === option && a.person === person);
+    const about = offer?.option ?? option;
+    then = [...then.filter((a) => !(a.option === about && a.person === person)), { option: about, person, verdict: 'no', reason: 'What if', at }];
+  }
+  const result = now && !refused.length ? now : inWords(view, () => solve(plan, slips, options, then));
+  const show = hider(view, every);
+  const next = pick(result, before);
+  return { slip, refused: refused.filter((r) => show.options(every).some((o) => o.id === r.option)), before: before && show.repair(before), then: next && show.repair(next), result: show.result(result), options: show.options(every), ...incompleteNote(view) };
+};
+
+/** More projects than this would take longer than an agent waits. */
+const MOST_PROJECTS = 40;
+const findPlans: Handler<'findPlans'> = async (caller) => {
+  const { store } = caller.world;
+  const start = plansIn('');
+  const projects = (await store.list(start)).map((k) => k.slice(start.length)).sort();
+  const some = projects.slice(0, MOST_PROJECTS);
+  // The same rule as in `setup`: the names of plans are only for people who can open the project.
+  const open = (await few(some, async (key) => ((await myPermissions(caller, key, ['BROWSE_PROJECTS'])).has('BROWSE_PROJECTS') ? key : null))).filter((k): k is string => !!k);
+  const ids = [...(await store.getMany<string[]>(open.map(plansIn))).values()].flat();
+  const records = [...(await store.getMany<PlanRecord>(ids.map((id) => `plan:${id}`))).values()].filter((r) => open.includes(r.project));
+  return { plans: records.map((r) => ({ id: r.id, title: r.title, date: r.date, project: r.project })), more: projects.length > some.length };
+};
+
+/** What Jira calls a kind of project, and how it spells that in an address. */
+const KIND: Record<string, string> = { software: 'software', business: 'core', service_desk: 'servicedesk' };
+const links: Handler<'links'> = async (caller, asked) => {
+  const { store, now, app } = caller.world;
+  const { project } = (await openPlanInside(caller, asked.plan)).record;
+  const key = `links:${project}`;
+  const kept = await store.get<{ at: number; links: Api['links']['reply'] }>(key);
+  if (kept && now().getTime() - kept.at < HOUR) return kept.links;
+  const [server, found] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/serverInfo`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${project}`)]).catch((error) => { if (error instanceof JiraRefused) return []; throw error; });
+  if (!server) return { project };
+  const site = /^https:\/\/[\w.-]+/.exec(String(server?.baseUrl ?? ''))?.[0];
+  const [here, kind] = [app(), KIND[found?.projectTypeKey]];
+  const known = site ? { project, site, ...(here && kind ? { page: `${site}${path`/jira/${kind}/projects/${found.key}/apps/${here.id}/${here.environment}`}` } : {}) } : { project };
+  await store.set(key, { at: now().getTime(), links: known });
+  return known;
+};
 
 const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   const view = await openPlanInside(caller, asked.plan);
@@ -205,7 +270,9 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
     if (running.stage === 'choosing') throw stop('bad-input', 'With the answers so far, no plan makes your date. Drop the last question before you ask about anything else.');
     throw stop('bad-input', `People are already being asked about this plan, because ${slipText(running.slip, namesFrom(plan))}. Wait for their answers, or stop asking before you ask about anything else.`);
   }
-  if (!chosen) throw stop('bad-input', 'That plan no longer works, because something changed in Jira. Look at the plans again and pick one.');
+  if (!chosen) throw stop('bad-input', NO_LONGER);
+  // An AI can't start what it never listed, or what looks different now from what the person was shown.
+  if (caller.via === 'ai' && asked.proposal !== proposalOf(view.record.id, slip, chosen, options)) throw stop('bad-input', 'That plan has changed, so nobody was asked.');
   const names = namesFrom(plan);
   const record: RescueRecord = {
     id: caller.world.id(), plan: view.record.id, slip, stage: chosen.toAsk.length ? 'asking' : 'agreed', options, answers: [], chosen, version: 1, startedBy: caller.person,
@@ -711,14 +778,14 @@ const forgetOption: Handler<'forgetOption'> = async (caller, asked) => {
 };
 
 const handlers: { [C in Call]: Handler<C> } = {
-  setup, listTasks, createPlan, readPlan, tryslip, startRescue, answer, remind, preview, save, undo, drop, readTask, recordOption, forgetOption,
+  setup, listTasks, createPlan, readPlan, tryslip, whatIf, findPlans, links, startRescue, answer, remind, preview, save, undo, drop, readTask, recordOption, forgetOption,
   addSample: (caller, asked) => addSample(caller, asked.projectKey, asked.launch),
   removeSample: (caller) => removeSample(caller),
 };
 export const callNames = Object.keys(handlers) as Call[];
 
 /** An AI may look, calculate and start the asking. Answering for a person and changing Jira are not on this list. */
-const FOR_AI: ReadonlySet<Call> = new Set<Call>(['setup', 'readPlan', 'tryslip', 'startRescue', 'preview']);
+const FOR_AI: ReadonlySet<Call> = new Set<Call>(['setup', 'findPlans', 'links', 'readPlan', 'tryslip', 'whatIf', 'startRescue', 'preview']);
 
 export async function handle<C extends Call>(call: C, who: Caller, asked: Api[C]['ask']): Promise<Reply<Api[C]['reply']>> {
   const caller = who.once ? who : { ...who, once: new Map() };

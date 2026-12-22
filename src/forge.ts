@@ -1,5 +1,5 @@
 /** The real outside world: Forge's Jira, Confluence, storage and clock. */
-import api, { assumeTrustedRoute, NeedsAuthenticationError } from '@forge/api';
+import api, { assumeTrustedRoute, getAppContext, NeedsAuthenticationError } from '@forge/api';
 import { kvs, WhereConditions } from '@forge/kvs';
 import { randomUUID } from 'node:crypto';
 import type { HttpReply, HttpRequest, Store, World } from './ports';
@@ -63,4 +63,6 @@ export const world: World = {
   now: () => new Date(),
   sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
   id: () => randomUUID().replace(/-/g, '').slice(0, 12),
+  // Only used for a link in a reply, and no reply should fail for want of a link.
+  app: () => { try { const { appAri, environmentAri } = getAppContext(); return { id: appAri.appId, environment: environmentAri.environmentId }; } catch { return null; } },
 };
