@@ -17,6 +17,8 @@ export type Gone = Map<string, { option: Option; because: 'refused' | 'replaced'
 
 /** Can both changes be in one repair? ENGINE.md rule 16. */
 export function excludeEachOther(a: Change, b: Change): boolean {
+  // Nothing can start while a dropped task is running.
+  if ((a.kind === 'skip' && b.kind === 'overlap' && b.before === a.task) || (b.kind === 'skip' && a.kind === 'overlap' && a.before === b.task)) return true;
   if (a.task !== b.task) return false;
   if (a.kind === 'skip' || b.kind === 'skip') return true;
   const own = (c: Change) => c.kind === 'shorten' || c.kind === 'handover';

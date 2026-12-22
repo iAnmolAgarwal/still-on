@@ -14,6 +14,9 @@ export class Reference {
   private readonly byId: Map<string, Task>;
   private readonly slip = new Map<string, number>();
   private readonly order: Task[];
+  /** The order people planned their work in. `order` differs only where a task waits for one that is planned later. */
+  private readonly planned: Task[];
+  private readonly directly = new Map<Task, Task[]>();
   readonly goals: { date: number; needs: Set<string> }[];
   private readonly off: Set<number>;
   private readonly holidays: Set<number>;
@@ -37,13 +40,22 @@ export class Reference {
       g.needs.forEach(add);
       return { date: num(g.date), needs };
     });
+    const running = (t: Task) => (t.status === 'doing' ? 0 : 1);
+    this.planned = plan.tasks.filter((t) => t.status !== 'done').sort((a, b) =>
+      running(a) - running(b) || num(a.start) - num(b.start) || num(a.end) - num(b.end) || (a.id < b.id ? -1 : 1));
     this.order = [];
-    const open = plan.tasks.filter((t) => t.status !== 'done');
-    while (this.order.length < open.length) {
-      const can = open.filter((t) => !this.order.includes(t) && this.blockers(t).every((b) => this.order.includes(b)));
-      can.sort((a, b) => (a.status === 'doing' ? 0 : 1) - (b.status === 'doing' ? 0 : 1)
-        || num(a.start) - num(b.start) || num(a.end) - num(b.end) || (a.id < b.id ? -1 : 1));
-      this.order.push(can[0]);
+    while (this.order.length < this.planned.length) {
+      this.order.push(this.planned.find((t) => !this.order.includes(t) && this.blockers(t).every((b) => this.order.includes(b)))!);
+    }
+    // Who had what planned directly before a task. Not if that earlier task has to come after it anyway.
+    this.planned.forEach((t) => this.directly.set(t, []));
+    const after = (t: Task, u: Task): boolean => t === u || [...this.blockers(t), ...this.directly.get(t)!].some((x) => after(x, u));
+    for (const u of this.planned) {
+      for (const t of this.planned) {
+        const next = t !== u && u.status === 'todo' && t.owner !== null && t.owner === u.owner && num(t.end) < num(u.start)
+          && this.length(t) > 0 && this.onOrAfter(num(t.end) + 1) === this.onOrAfter(num(u.start));
+        if (next && !after(t, u)) this.directly.get(u)!.push(t);
+      }
     }
   }
 
@@ -69,13 +81,13 @@ export class Reference {
     while (n > 0) { d++; if (this.works(d, null)) n--; }
     return d;
   }
-  private planned(t: Task): number { return this.count(num(t.start), num(t.end)); }
+  private length(t: Task): number { return this.count(num(t.start), num(t.end)); }
 
   /** Working days still to do. */
   private left(t: Task, cut: number): number {
     let late = this.slip.get(t.id) ?? 0;
     if (t.status === 'todo' && late > 0) late = Math.max(0, late - this.count(num(t.start), this.today - 1, t.owner));
-    const all = Math.max(1, this.planned(t) + late) - cut;
+    const all = Math.max(1, this.length(t) + late) - cut;
     return Math.max(1, t.status === 'doing' ? all - this.count(num(t.start), this.today - 1, t.owner) : all);
   }
 
@@ -85,8 +97,23 @@ export class Reference {
     return this.left(t, 0) - days >= 1;
   }
 
-  /** Dates for one set of options, or null if somebody has no gap for a task they take over. */
+  private waitsFor(t: Task, b: Task): boolean { return this.blockers(t).some((x) => x === b || this.waitsFor(x, b)); }
+
+  /**
+   * Dates for one set of options, or null if a handover makes one of the new owner's own tasks end later than the same
+   * options without the handovers to that person would.
+   */
   dates(chosen: Option[], pull: number): Dates | null {
+    const receiver = (o: Option) => (o.change.kind === 'handover' ? o.change.to : null);
+    const latest = new Map<string, number>();
+    for (const who of new Set(chosen.map(receiver))) {
+      if (who === null) continue;
+      const without = this.dates(chosen.filter((o) => receiver(o) !== who), pull) ?? this.dates(chosen.filter((o) => receiver(o) === null), pull)!;
+      for (const t of this.order) {
+        const e = without.get(t.id)?.e;
+        if (t.owner === who && e !== undefined && !chosen.some((o) => receiver(o) !== null && o.change.task === t.id)) latest.set(t.id, e);
+      }
+    }
     const own = (t: Task, kind: string) => chosen.find((o) => o.change.task === t.id && o.change.kind === kind)?.change;
     const skip = (t: Task) => own(t, 'skip') !== undefined;
     const cut = (t: Task) => { const c = own(t, 'shorten'); return c?.kind === 'shorten' ? c.days : 0; };
@@ -95,86 +122,76 @@ export class Reference {
     const who = (t: Task) => { const c = own(t, 'handover'); return c?.kind === 'handover' ? c.to : t.owner; };
     const overlaps = (t: Task, b: Task) => chosen.some((o) => o.change.kind === 'overlap' && o.change.task === t.id && o.change.before === b.id);
     const kept = (t: Task, b: Task) => this.count(num(t.start), num(b.end));
+    /** What t really waits for once dropped tasks are gone. */
+    const waitsOn = (t: Task): Task[] => this.blockers(t).flatMap((b) => (skip(b) ? waitsOn(b) : [b]));
 
     const early = (t: Task): number => {
       if (t.status === 'doing' || later(t) > 0) return 0;
-      let most = 0;
-      for (const b of this.blockers(t)) {
-        const saved = this.left(b, 0) - this.left(b, cut(b));
-        const gone = skip(b) || overlaps(t, b) ? this.planned(b) - kept(t, b) : 0;
-        most = Math.max(most, early(b) + Math.max(saved, gone));
-      }
-      for (const b of this.order) {
-        const directly = b !== t && b.owner !== null && b.owner === t.owner && num(b.end) < num(t.start) && this.planned(b) > 0
-          && this.onOrAfter(num(b.end) + 1) === this.onOrAfter(num(t.start)) && this.order.indexOf(b) < this.order.indexOf(t);
-        if (!directly) continue;
-        const saved = skip(b) || handed(b) || later(b) > 0 ? this.planned(b) : this.left(b, 0) - this.left(b, cut(b));
-        most = Math.max(most, early(b) + saved);
-      }
-      return most;
+      const quicker = (b: Task) => this.left(b, 0) - this.left(b, cut(b));
+      return Math.max(0,
+        ...this.blockers(t).map((b) => early(b) + Math.max(quicker(b), skip(b) || overlaps(t, b) ? this.length(b) - kept(t, b) : 0)),
+        ...this.directly.get(t)!.map((b) => early(b) + (skip(b) || handed(b) || later(b) > 0 ? this.length(b) : quicker(b))));
     };
-    const waitsFor = (t: Task, b: Task): boolean => this.blockers(t).some((x) => x === b || waitsFor(x, b));
 
-    const notBefore = new Map<string, number>();
-    for (let guard = 0; guard < 5000; guard++) {
+    const notBefore = new Map<Task, number>();
+    const pushed = new Set<string>();
+    for (;;) {
       const placed = new Map<Task, { from: number; e: number }>();
-      const ready = new Map<Task, number>();
       const out: Dates = new Map();
-      let clash: Task | null = null;
+      let again = false;
       for (const t of this.order) {
-        let r = -Infinity;
-        for (const b of this.blockers(t)) {
-          if (skip(b)) {
-            const passed = ready.get(b)!;
-            if (passed > -Infinity) r = Math.max(r, this.before(passed, Math.max(0, kept(t, b) - this.planned(b))));
-            continue;
-          }
-          let day = out.get(b.id)!.e + 1;
-          if (kept(t, b) > 0) day = this.before(day, kept(t, b));
-          if (overlaps(t, b)) day = b.status === 'doing' ? -Infinity : Math.min(day, out.get(b.id)!.s);
-          r = Math.max(r, day);
-        }
-        ready.set(t, r);
         if (skip(t)) continue;
+        let first = this.today;
+        for (const b of waitsOn(t)) {
+          const { s, e } = out.get(b.id)!;
+          let day = e + 1;
+          if (kept(t, b) > 0) {
+            const ahead = kept(t, b) - this.length(b);
+            day = Math.max(this.before(day, kept(t, b)), ahead > 0 ? this.before(s, ahead) : s);
+          }
+          if (overlaps(t, b)) day = b.status === 'doing' ? -Infinity : Math.min(day, s);
+          first = Math.max(first, day);
+        }
         let floor = num(t.start);
         if (t.status === 'todo') {
           if (later(t) > 0) floor = this.later(floor, later(t));
           else if (Math.min(pull, early(t)) > 0) floor = this.before(floor, Math.min(pull, early(t)));
         }
-        const first = Math.max(this.today, floor, r, notBefore.get(t.id) ?? -Infinity);
+        first = Math.max(first, floor, notBefore.get(t) ?? -Infinity);
         const p = who(t);
         const awayThen = () => { for (let d = num(t.start); d <= num(t.end); d++) if (p !== null && this.away.get(p)?.has(d)) return true; return false; };
-        if (this.planned(t) === 0 && (this.slip.get(t.id) ?? 0) <= 0 && !handed(t) && num(t.start) >= this.today && !awayThen() && first <= num(t.start)) {
+        if (this.length(t) === 0 && (this.slip.get(t.id) ?? 0) <= 0 && !handed(t) && num(t.start) >= this.today && !awayThen() && first <= num(t.start)) {
           out.set(t.id, { s: num(t.start), e: num(t.end) });
           continue;
         }
         const need = this.left(t, cut(t));
         const endFrom = (s: number) => { let d = s; for (let n = need - 1; n > 0;) { d++; if (this.works(d, p)) n--; } return d; };
         let s = this.onOrAfter(first, p);
-        if (t.status === 'doing' && !handed(t)) {
-          placed.set(t, { from: num(t.start), e: endFrom(s) });
-          out.set(t.id, { s: num(t.start), e: endFrom(s) });
-          continue;
+        const running = t.status === 'doing' && !handed(t);
+        const others = p === null ? [] : [...placed.keys()].filter((o) => who(o) === p);
+        const plannedTogether = (o: Task) => !handed(t) && !handed(o) && num(t.start) <= num(o.end) && num(o.start) <= num(t.end);
+        /** o keeps its dates and t works around them. Otherwise it is o that has to make room. */
+        const goesFirst = (o: Task) => {
+          if (handed(t) || pushed.has(`${t.id} ${o.id}`)) return true;
+          return this.waitsFor(t, o) || (!handed(o) && this.planned.indexOf(o) < this.planned.indexOf(t));
+        };
+        const collides = (o: Task, from: number) => from <= placed.get(o)!.e && placed.get(o)!.from <= endFrom(s) && !plannedTogether(o);
+        while (!running && others.some((o) => goesFirst(o) && collides(o, s))) s = this.onOrAfter(s + 1, p);
+        const e = endFrom(s);
+        if (!handed(t) && e > (latest.get(t.id) ?? Infinity)) return null;
+        const from = running ? num(t.start) : s;
+        const inTheWay = others.find((o) => !goesFirst(o) && collides(o, from));
+        if (inTheWay) {
+          notBefore.set(inTheWay, e + 1);
+          if (!handed(inTheWay)) pushed.add(`${t.id} ${inTheWay.id}`);
+          again = true;
+          break;
         }
-        const plannedTogether = (o: Task) => num(t.start) <= num(o.end) && num(o.start) <= num(t.end);
-        const collides = (o: Task) => { const x = placed.get(o)!; return who(o) === p && p !== null && s <= x.e && x.from <= endFrom(s); };
-        const mustAvoid = (o: Task) => handed(t) || (!handed(o) && !plannedTogether(o));
-        while ([...placed.keys()].some((o) => mustAvoid(o) && collides(o))) s = this.onOrAfter(s + 1, p);
-        if (!handed(t)) {
-          const inTheWay = [...placed.keys()].find((o) => handed(o) && collides(o));
-          if (inTheWay) {
-            if (waitsFor(t, inTheWay)) return null;
-            clash = inTheWay;
-            notBefore.set(inTheWay.id, endFrom(s) + 1);
-            break;
-          }
-        }
-        placed.set(t, { from: s, e: endFrom(s) });
-        out.set(t.id, { s: t.status === 'doing' ? Math.min(num(t.start), s) : s, e: endFrom(s) });
+        placed.set(t, { from, e });
+        out.set(t.id, { s: t.status === 'doing' ? Math.min(num(t.start), s) : s, e });
       }
-      if (!clash) return out;
+      if (!again) return out;
     }
-    return null;
   }
 
   goalEnd(dates: Dates, chosen: Option[], g = 0): number {
@@ -194,7 +211,7 @@ export class Reference {
     let at: Dates | null = null;
     // Nobody can be freed for longer than all the tasks that change, or are no longer waited for, take together.
     const most = chosen.reduce((n, { change: c }) =>
-      n + Math.max(this.planned(this.byId.get(c.kind === 'overlap' ? c.before : c.task)!), 'days' in c ? c.days : 0), 0);
+      n + Math.max(this.length(this.byId.get(c.kind === 'overlap' ? c.before : c.task)!), 'days' in c ? c.days : 0), 0);
     for (let pull = 0; pull <= most; pull++) {
       const d = this.dates(chosen, pull);
       if (!d) continue;
@@ -213,6 +230,7 @@ export class Reference {
       const set = options.filter((_, i) => bits & (1 << i));
       const ids = new Set(set.map((o) => o.id));
       if (!set.every((o) => (o.onlyWith ?? []).every((id) => ids.has(id)))) continue;
+      if (set.some((o) => o.change.kind === 'overlap' && set.some((x) => x.change.kind === 'skip' && o.change.kind === 'overlap' && x.change.task === o.change.before))) continue;
       const per = new Map<string, string[]>();
       for (const o of set) per.set(o.change.task, [...(per.get(o.change.task) ?? []), o.change.kind]);
       const fine = [...per.values()].every((kinds) => {

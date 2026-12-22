@@ -101,9 +101,10 @@ export class Space {
     }
     for (let pull = 0; pull <= schedule.mostEarly; pull++) {
       if (!schedule.place(pull)) {
-        if (cause) cause.everything = true;
+        if (cause) schedule.blameGap(cause);
         continue;
       }
+      if (cause && schedule.wentInACircle) cause.everything = true;
       const finish = schedule.goalEnd(0);
       const hurt = this.hurtGoal();
       if (finish <= target && hurt === 0) return { set, pull, finish };
@@ -200,7 +201,7 @@ export class Space {
     heap.push(this.node([]));
     for (let node = heap.pop(); node; node = heap.pop()) {
       if (this.effort.spent) {
-        throw new PlanError('too-many-options', 'These options can be combined in too many ways to prove the best answer. Remove the options that matter least and try again.');
+        throw tooMany();
       }
       let cause = new Cause(this.m);
       for (let found = this.judge(node.set, limits.target, cause); found; found = this.judge(node.set, limits.target, cause)) {
@@ -216,6 +217,7 @@ export class Space {
         const next = this.node(set);
         if (next.hurt >= below) continue;
         this.load(set);
+        if (this.schedule.tooManyReceivers) throw tooMany();
         if (this.schedule.soonest(rest) <= limits.target) heap.push(next);
       }
     }
@@ -263,6 +265,9 @@ export class Space {
     return count(all);
   }
 }
+
+const tooMany = () => new PlanError('too-many-options',
+  'These options can be combined in too many ways to prove the best answer. Remove the options that matter least and try again.');
 
 class Heap<T> {
   private readonly a: T[] = [];

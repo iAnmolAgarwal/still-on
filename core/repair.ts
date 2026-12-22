@@ -2,7 +2,7 @@ import { applyAnswers } from './answers';
 import { PlanError } from './errors';
 import { buildModel, dayOf, nameOf, type Model } from './model';
 import { checkOptions, excludeEachOther, narrow, type Usable } from './options';
-import { Effort, Scheduler, type Move } from './schedule';
+import { Effort, Scheduler } from './schedule';
 import { Space, type Combo, type Found } from './search';
 import type {
   Answer, Change, Day, LateGoal, Option, PersonId, Plan, Proof, Repair, RepairResult, RepairStyle, Schedule, Slip, TaskId, WouldHelp,
@@ -102,9 +102,14 @@ export function scheduleFor(plan: Plan, slips: Slip[], chosen: Option[] = []): D
   const space = new Space(m, usable, unrepaired(m).allowed, new Map());
   const set = space.close(usable.map((_, i) => i));
   if (!set) throw new PlanError('bad-options', 'Two of these changes exclude each other.');
-  const { pull } = space.judge(set) ?? space.earliest(set);
   space.load(set);
-  space.schedule.place(pull);
+  if (space.schedule.tooManyReceivers) throw new PlanError('too-many-options', 'Too many people take something over at once to check this.');
+  let { pull } = space.judge(set) ?? space.earliest(set);
+  space.load(set);
+  // Dates that miss a goal are still dates. A handover without a gap has none.
+  while (!space.schedule.place(pull)) {
+    if (++pull > space.schedule.mostEarly) throw new PlanError('bad-options', noRoom(space));
+  }
   const finish = space.schedule.goalEnd(0);
   return { schedule: space.schedule.read(), finish: dayOf(m, finish), daysLate: daysLate(m, finish), alsoLate: lateGoals(m, space.schedule) };
 }
@@ -161,11 +166,8 @@ function explain(space: Space, set: Combo): Outcome {
     if (schedule.place(p) && schedule.goalEnd(0) < finish) { finish = schedule.goalEnd(0); pull = p; }
   }
   if (finish === Infinity) {
-    const task = set.map((i) => space.items[i].move).find((v): v is Extract<Move, { kind: 'handover' }> => v.kind === 'handover')!;
-    return {
-      because: 'double-booked', late: daysLate(m, schedule.soonest()) || 1, goal: 0,
-      detail: `${nameOf(m, m.people[task.to])} has no gap for ${m.ids[task.task]}.`,
-    };
+    const detail = noRoom(space);
+    return { because: 'double-booked', late: daysLate(m, schedule.soonest()) || 1, goal: 0, detail };
   }
   schedule.place(pull);
   const late = daysLate(m, finish);
@@ -182,6 +184,14 @@ function explain(space: Space, set: Combo): Outcome {
     because: 'double-booked', late, goal: 0,
     detail: `${nameOf(m, who)} is busy with ${m.ids[other]} until ${sayDay(dayOf(m, schedule.finish[other]))}, so ${m.ids[waits]} has to wait. Still ${days(late)} late.`,
   };
+}
+
+/** Why the last `place` had no dates for a handover. */
+function noRoom({ m, schedule }: Space): string {
+  const own = schedule.delayed;
+  const who = m.owner[own];
+  const taken = m.order.filter((t) => schedule.to[t] === who).map((t) => m.ids[t]).join(', ');
+  return `${nameOf(m, m.people[who])} can't take over ${taken} without finishing ${m.ids[own]} later.`;
 }
 
 const days = (n: number) => `${n} working day${n === 1 ? '' : 's'}`;
@@ -221,7 +231,8 @@ function prove(space: Space, shown: Combo, cheapest: Combo | null): Omit<Proof, 
     seen.add(set.join());
     if (set.every((i) => shown.includes(i))) continue;
     if (limit && space.compare(space.node(set), limit, 'cheapest') >= 0) continue;
-    if (space.judge(set)) continue;
+    space.load(set);
+    if (space.schedule.tooManyReceivers || space.judge(set)) continue;
     space.load(set);
     near.push({ set, soonest: space.schedule.soonest() });
   }

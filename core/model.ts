@@ -33,10 +33,18 @@ export interface Model {
   fixed: boolean[];
   links: Link[][];
   linkCount: number;
+  /** Every link again, found by its two tasks: direct[t].get(p) is the link by which p blocks t. */
+  direct: Map<number, Link>[];
+  /** waits[t][p]: t waits for p, directly or through other tasks. */
+  waits: boolean[][];
   /** Tasks the same owner had planned directly before this one. */
   behind: number[][];
   /** Open tasks in the order they get their dates: running, then blockers first, otherwise as planned. */
   order: number[];
+  /** Open tasks so that everything that can free a task comes before it, by a link or by being directly before it. */
+  freeing: number[];
+  /** Place in the planned order of work: running first, then planned start, planned end, key. */
+  rank: number[];
   /** Same owner, and the plan already lets them overlap. */
   together: boolean[][];
   /** The main goal first, then the protected ones. */
@@ -110,18 +118,24 @@ export function buildModel(plan: Plan, slips: Slip[]): Model {
       .map((j) => ({ id: linkCount++, from: j, keep: cal.everyone.count(start[i], end[j]) }));
   });
 
-  const order = placingOrder(tasks, start, end, done, doing, links);
-  const position = new Array<number>(n).fill(-1);
-  order.forEach((t, p) => { position[t] = p; });
+  const planned = tasks.map((_, i) => i).filter((i) => !done[i]);
+  planned.sort((a, b) => Number(doing[b]) - Number(doing[a]) || start[a] - start[b] || end[a] - end[b] || (tasks[a].id < tasks[b].id ? -1 : 1));
+  const rank = new Array<number>(n).fill(-1);
+  planned.forEach((t, p) => { rank[t] = p; });
+  const order = placingOrder(tasks, planned, links);
+  const direct = links.map((list) => new Map(list.map((l) => [l.from, l])));
+  const waits = tasks.map(() => new Array<boolean>(n).fill(false));
+  for (const t of order) {
+    for (const { from } of links[t]) {
+      waits[t][from] = true;
+      for (let p = 0; p < n; p++) if (waits[from][p]) waits[t][p] = true;
+    }
+  }
   const sameOwner = (a: number, b: number) => a !== b && owner[a] >= 0 && owner[a] === owner[b];
   const together = tasks.map((_, a) =>
     tasks.map((__, b) => sameOwner(a, b) && start[a] <= end[b] && start[b] <= end[a]));
-  const behind = tasks.map((_, u) => {
-    if (done[u] || doing[u]) return [];
-    const first = cal.everyone.next(start[u]);
-    return order.filter((t) => sameOwner(t, u) && position[t] < position[u] && end[t] < start[u]
-      && work[t] > 0 && cal.everyone.next(end[t] + 1) === first);
-  });
+  const { behind, freeing } = whatFrees(planned, links, (t, u) => sameOwner(t, u) && !doing[u] && end[t] < start[u]
+    && work[t] > 0 && cal.everyone.next(end[t] + 1) === cal.everyone.next(start[u]));
 
   const goalModels = goals.map((goal, g): GoalModel => {
     const needed = new Set<number>();
@@ -141,7 +155,8 @@ export function buildModel(plan: Plan, slips: Slip[]): Model {
 
   return {
     plan, base, today, ids: tasks.map((t) => t.id), tasks, index, people, person, everyone: cal.everyone, calendar,
-    done, doing, owner, start, end, work, length, worked, fixed, links, linkCount, behind, order, together, goals: goalModels,
+    done, doing, owner, start, end, work, length, worked, fixed, links, linkCount, direct, waits,
+    behind, order, freeing, rank, together, goals: goalModels,
   };
 }
 
@@ -158,10 +173,34 @@ function readSlips(slips: Slip[], index: Map<TaskId, number>): number[] {
   return days;
 }
 
-/** Running tasks first, then blockers before what they block, otherwise planned start, planned end, key. Stops on a loop. */
-function placingOrder(tasks: Task[], start: number[], end: number[], done: boolean[], doing: boolean[], links: Link[][]): number[] {
-  const open = tasks.map((_, i) => i).filter((i) => !done[i]);
-  open.sort((a, b) => Number(doing[b]) - Number(doing[a]) || start[a] - start[b] || end[a] - end[b] || (tasks[a].id < tasks[b].id ? -1 : 1));
+/**
+ * Finds the pairs where one person planned u directly after t, and an order in which both links and pairs point forward.
+ * A pair that would close a circle is left out: t can't free u if t has to wait for u.
+ */
+function whatFrees(planned: number[], links: Link[][], directly: (t: number, u: number) => boolean): { behind: number[][]; freeing: number[] } {
+  const behind = links.map((): number[] => []);
+  const comesAfter = (t: number, u: number, seen = new Set<number>()): boolean => {
+    if (t === u) return true;
+    if (seen.has(t)) return false;
+    seen.add(t);
+    return links[t].some((l) => comesAfter(l.from, u, seen)) || behind[t].some((p) => comesAfter(p, u, seen));
+  };
+  for (const u of planned) for (const t of planned) if (directly(t, u) && !comesAfter(t, u)) behind[u].push(t);
+  const freeing: number[] = [];
+  const placed = new Set<number>();
+  const place = (t: number) => {
+    if (placed.has(t)) return;
+    placed.add(t);
+    links[t].forEach((l) => place(l.from));
+    behind[t].forEach(place);
+    freeing.push(t);
+  };
+  planned.forEach(place);
+  return { behind, freeing };
+}
+
+/** The planned order, but blockers before what they block. Stops on a loop. */
+function placingOrder(tasks: Task[], open: number[], links: Link[][]): number[] {
   const placed = new Set<number>();
   const order: number[] = [];
   while (order.length < open.length) {

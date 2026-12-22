@@ -32,6 +32,7 @@ export class Cause {
   /** Tasks already followed by `blameFloor` and `blamePlace`. Both depend on the changes only, not on the dates. */
   readonly floors = new Set<number>();
   readonly places = new Set<number>();
+  readonly placesWithout = new Set<number>();
 
   constructor(m: Model) {
     this.quicker = new Array<boolean>(m.tasks.length).fill(false);
@@ -97,7 +98,17 @@ export class Scheduler {
   private readonly makesRoomFor: number[][];
   /** The tasks of the same person that this one had to wait for. */
   private readonly jumped: number[][];
-  private readonly position: number[];
+  /** Own tasks that this one has already pushed back once. */
+  private readonly pushed: Set<number>[];
+  /** A task pushed another one back and then met it again: their order goes round in a circle. */
+  private circle = false;
+  /** Who each task is handed to in the loaded changes, and everybody who takes something over. */
+  private readonly given: number[];
+  private receivers: number[] = [];
+  /** The own task of a new owner that would end later because of the handover, or -1. */
+  delayed = NEVER;
+  private readonly passed: number[];
+  private readonly passedBy: number[];
   private readonly roomEarly: number[];
   private readonly none: Rest;
   private readonly jobs: number[][];
@@ -115,8 +126,8 @@ export class Scheduler {
     this.jobs = m.people.map(() => []);
     this.makesRoomFor = m.tasks.map(() => []);
     this.jumped = m.tasks.map(() => []);
-    this.position = zeros();
-    m.order.forEach((t, p) => { this.position[t] = p; });
+    this.pushed = m.tasks.map(() => new Set());
+    this.given = zeros().fill(NEVER); this.passed = zeros(); this.passedBy = zeros().fill(NEVER);
     this.roomEarly = m.tasks.map((_, t) => (m.start[t] <= m.today ? 0 : m.everyone.count(m.today, m.start[t] - 1)));
   }
 
@@ -132,6 +143,11 @@ export class Scheduler {
         case 'later': this.later[v.task] = v.days; break;
       }
     }
+    this.receivers = [];
+    this.to.forEach((who, t) => {
+      this.given[t] = who;
+      if (who !== NEVER && !this.receivers.includes(who)) this.receivers.push(who);
+    });
     this.free(this.none);
     this.mostEarly = 0;
     for (const t of this.m.order) {
@@ -164,7 +180,7 @@ export class Scheduler {
   /** Fills `early`: how far each task may start before its planned day, given the loaded changes and possibly the rest. */
   private free(rest: Rest): void {
     const { m, early } = this;
-    for (const t of m.order) {
+    for (const t of m.freeing) {
       if (m.doing[t] || this.later[t] > 0) { early[t] = 0; continue; }
       let most = 0;
       for (const l of m.links[t]) {
@@ -194,35 +210,73 @@ export class Scheduler {
     return Math.max(m.today, move === 0 ? m.start[t] : m.everyone.shift(m.start[t], move));
   }
 
+  /** More people than this taking something over in one set can't be checked in time. */
+  static readonly MOST_RECEIVERS = 10;
+  get tooManyReceivers(): boolean { return this.receivers.length > Scheduler.MOST_RECEIVERS; }
+
   /**
    * Places every open task. `pull` is how many days freed tasks may start early.
-   * False if a handover has no gap at all, because the new owner's own work depends on it.
+   * False if a handover is not possible, because one of the new owner's own tasks would end later than without it.
    */
   place(pull: number): boolean {
-    this.notBefore.fill(0);
-    for (const x of this.makesRoomFor) x.length = 0;
-    // Each round moves one handed-over task behind one more of the new owner's tasks, so this ends.
-    for (let round = this.m.order.length * 4 + 8; round > 0; round--) {
-      const result = this.tryPlace(pull);
-      if (result !== 'again') return result === 'placed';
-    }
-    return false;
+    return this.receivers.length === 0 ? this.settle(pull, null) : this.placeFor(2 ** this.receivers.length - 1, pull, new Map());
   }
 
-  private tryPlace(pull: number): 'placed' | 'again' | 'no-gap' {
-    const { m, begin, finish, waited, jobs } = this;
+  /**
+   * Places the tasks with only the handovers to some of the receivers, one bit for each. To know what a handover does to
+   * its new owner, the same changes are first placed without it.
+   */
+  private placeFor(group: number, pull: number, known: Map<number, number[] | null>): boolean {
+    const { m, given, receivers } = this;
+    const ends = (part: number): number[] | null => {
+      if (!known.has(part)) known.set(part, this.placeFor(part, pull, known) ? this.finish.slice() : null);
+      return known.get(part)!;
+    };
+    let limit: number[] | null = null;
+    receivers.forEach((who, r) => {
+      if ((group & (1 << r)) === 0) return;
+      const without = ends(group & ~(1 << r)) ?? ends(0)!;
+      limit ??= new Array<number>(m.tasks.length).fill(Infinity);
+      for (const t of m.order) if (m.owner[t] === who && given[t] === NEVER) limit[t] = without[t];
+    });
+    for (const t of m.order) this.to[t] = given[t] !== NEVER && (group & (1 << receivers.indexOf(given[t]))) !== 0 ? given[t] : NEVER;
+    this.free(this.none);
+    return this.settle(pull, limit);
+  }
+
+  /**
+   * Repeats until nothing has to make room any more. This ends: a task handed over only moves behind own tasks of the
+   * new owner, which have a limit, and one own task pushes another one back at most once.
+   */
+  private settle(pull: number, limit: number[] | null): boolean {
+    this.notBefore.fill(0);
+    for (const x of this.makesRoomFor) x.length = 0;
+    for (const x of this.pushed) x.clear();
+    this.circle = false;
+    for (;;) {
+      const result = this.tryPlace(pull, limit);
+      if (result !== 'again') return result === 'placed';
+    }
+  }
+
+  /** Both are own tasks of one person, and o was planned later but got its dates first, because t waits for something. */
+  private comesBefore(t: number, o: number): boolean {
+    return this.m.rank[t] < this.m.rank[o] && !this.m.waits[t][o];
+  }
+
+  private tryPlace(pull: number, limit: number[] | null): 'placed' | 'again' | 'no-gap' {
+    const { m, begin, finish, waited, jobs, to } = this;
     this.effort.used += m.order.length;
     for (const j of jobs) j.length = 0;
     for (const t of m.order) {
-      let ready = NEVER;
-      for (const l of m.links[t]) ready = Math.max(ready, this.after(l.from, l.keep, this.open[l.id]));
+      if (this.skipped[t]) continue;
+      const ready = this.readyDay(t);
       this.ready[t] = ready;
       waited[t] = this.makesRoomFor[t].at(-1) ?? NEVER;
       this.jumped[t].length = 0;
-      if (this.skipped[t]) continue;
 
-      const handed = this.to[t] !== NEVER;
-      const who = handed ? this.to[t] : m.owner[t];
+      const handed = to[t] !== NEVER;
+      const who = handed ? to[t] : m.owner[t];
       const cal: WorkDays = who < 0 ? m.everyone : m.calendar[who];
       const days = this.left(t, this.cut[t]);
       const earliest = Math.max(this.floor(t, pull), ready, this.notBefore[t]);
@@ -233,37 +287,40 @@ export class Scheduler {
       }
       let s = cal.next(earliest);
       let e = cal.end(s, days);
-      if (m.doing[t] && !handed) {
-        begin[t] = m.start[t]; finish[t] = e;
-        if (who >= 0) jobs[who].push(t);
-        this.from[t] = m.start[t];
-        continue;
-      }
+      const running = m.doing[t] && !handed;
       if (who >= 0) {
         const busy = jobs[who];
-        for (let i = 0; i < busy.length; i++) {
+        /** Does t have to work around o? If not, but they collide, o has to make room. */
+        const yields = (o: number): boolean => {
+          if (handed) return true;
+          if (to[o] !== NEVER) return m.waits[t][o];
+          return !this.comesBefore(t, o) || this.pushed[t].has(o);
+        };
+        const apart = (o: number) => !handed && to[o] === NEVER && m.together[t][o];
+        // The list is short, so starting again after each jump is quicker than keeping it sorted.
+        for (let i = 0; !running && i < busy.length; i++) {
           const o = busy[i];
-          const taken = this.to[o] !== NEVER;
-          if (!handed && (taken || m.together[t][o])) continue;
-          if (s <= finish[o] && this.from[o] <= e) {
+          if (s <= finish[o] && this.from[o] <= e && !apart(o) && yields(o)) {
+            if (this.pushed[t].has(o)) this.circle = true;
             s = cal.next(finish[o] + 1); e = cal.end(s, days);
             waited[t] = o;
             this.jumped[t].push(o);
             i = -1;
           }
         }
-        if (!handed) {
-          for (const o of busy) {
-            if (this.to[o] !== NEVER && s <= finish[o] && this.from[o] <= e) {
-              if (this.waitsFor(t, o)) return 'no-gap';
-              this.notBefore[o] = e + 1;
-              this.makesRoomFor[o].push(t);
-              return 'again';
-            }
+        if (limit && !handed && e > limit[t]) { this.delayed = t; return 'no-gap'; }
+        if (running) s = m.start[t];
+        for (const o of busy) {
+          if (s <= finish[o] && this.from[o] <= e && !apart(o) && !yields(o)) {
+            this.notBefore[o] = e + 1;
+            this.makesRoomFor[o].push(t);
+            if (to[o] === NEVER) this.pushed[t].add(o);
+            return 'again';
           }
         }
         busy.push(t);
       }
+      if (running) s = m.start[t];
       this.from[t] = s;
       begin[t] = m.doing[t] ? Math.min(m.start[t], s) : s;
       finish[t] = e;
@@ -271,20 +328,45 @@ export class Scheduler {
     return 'placed';
   }
 
-  /** The first day a task may start as far as blocker p is concerned. */
-  private after(p: number, keep: number, open: boolean): number {
-    const { m } = this;
-    if (this.skipped[p]) return this.ready[p] === NEVER ? NEVER : m.everyone.shift(this.ready[p], -Math.max(0, keep - m.work[p]));
-    const end = this.finish[p] + 1;
-    const normal = keep === 0 ? end : m.everyone.shift(end, -keep);
-    if (!open) return normal;
-    return m.doing[p] ? NEVER : Math.min(normal, this.begin[p]);
+  /** The first day all blockers of t allow. A dropped blocker passes on what it was waiting for itself. */
+  private readyDay(t: number): number {
+    let ready = NEVER;
+    for (const l of this.m.links[t]) {
+      if (!this.skipped[l.from]) ready = Math.max(ready, this.after(l.from, t, this.open[l.id]));
+      else for (const p of this.beyond(l.from)) ready = Math.max(ready, this.afterDropped(p, t));
+    }
+    return ready;
   }
 
-  private waitsFor(t: number, o: number, seen = new Set<number>()): boolean {
-    if (seen.has(t)) return false;
-    seen.add(t);
-    return this.m.links[t].some((l) => l.from === o || this.waitsFor(l.from, o, seen));
+  /** The tasks that are not dropped and that a dropped task x was waiting for. */
+  private beyond(x: number, found = new Set<number>(), seen = new Set<number>()): Set<number> {
+    if (seen.has(x)) return found;
+    seen.add(x);
+    for (const l of this.m.links[x]) {
+      if (this.skipped[l.from]) this.beyond(l.from, found, seen);
+      else found.add(l.from);
+    }
+    return found;
+  }
+
+  /** p blocks t only because the tasks between them were dropped. If there is a direct link too, that one says how. */
+  private afterDropped(p: number, t: number): number {
+    const link = this.m.direct[t].get(p);
+    return this.after(p, t, link !== undefined && this.open[link.id]);
+  }
+
+  /** The first day t may start as far as p is concerned. An overlap that was in the plan is kept. */
+  private after(p: number, t: number, open: boolean): number {
+    const { m } = this;
+    const keep = m.start[t] > m.end[p] ? 0 : m.everyone.count(m.start[t], m.end[p]);
+    let day = this.finish[p] + 1;
+    if (keep > 0) {
+      // Also when p has become shorter: t does not start before p, unless the plan already had it that way.
+      const ahead = Math.max(0, keep - m.work[p]);
+      day = Math.max(m.everyone.shift(day, -keep), ahead === 0 ? this.begin[p] : m.everyone.shift(this.begin[p], -ahead));
+    }
+    if (!open) return day;
+    return m.doing[p] ? NEVER : Math.min(day, this.begin[p]);
   }
 
   /** When goal g is met by the dates placed last. */
@@ -303,21 +385,14 @@ export class Scheduler {
    * It uses everything at once and lets people work on several things at a time. Overwrites the placed dates.
    */
   soonest(rest: Rest = this.none): number {
-    const { m, begin, finish, ready } = this;
+    const { m, begin, finish } = this;
     this.effort.used += m.order.length;
     if (rest !== this.none) this.free(rest);
+    this.passedBy.fill(NEVER);
     for (const t of m.order) {
       let r = NEVER;
-      for (const l of m.links[t]) {
-        const p = l.from;
-        const maybeSkipped = !this.changed[p] && rest.skip[p];
-        let day = this.after(p, l.keep, this.open[l.id] || rest.open[l.id]);
-        if (maybeSkipped) {
-          day = Math.min(day, ready[p] === NEVER ? NEVER : m.everyone.shift(ready[p], -Math.max(0, l.keep - m.work[p])));
-        }
-        r = Math.max(r, day);
-      }
-      ready[t] = r;
+      for (const l of m.links[t]) r = Math.max(r, this.soonestAfter(l.from, t, rest));
+      this.ready[t] = r;
       if (this.skipped[t]) continue;
       const earliest = Math.max(this.floor(t, Infinity), r);
       begin[t] = earliest;
@@ -370,12 +445,12 @@ export class Scheduler {
     cause.quicker[t] = true;
     if (m.doing[t] && this.to[t] === NEVER) return;
     if (busy) {
+      const inTheWay = [...this.jumped[t], ...this.makesRoomFor[t]];
       if (this.to[t] === NEVER) {
         // o stays in the way as long as it neither ends sooner nor starts later.
-        for (const o of this.jumped[t]) { this.blameEnd(o, pull, cause, busy, seen); this.blameStay(o, pull, cause, seen); }
+        for (const o of inTheWay) { this.blameEnd(o, pull, cause, busy, seen); this.blameStay(o, pull, cause, seen); }
       } else {
-        for (const o of this.jumped[t]) this.blamePlace(o, cause);
-        for (const o of this.makesRoomFor[t]) this.blamePlace(o, cause);
+        for (const o of inTheWay) this.blamePlace(o, cause);
       }
     }
     const floor = this.floor(t, pull);
@@ -385,11 +460,13 @@ export class Scheduler {
 
   /** Follows the one blocker that decides when t can start. */
   private blameReady(t: number, pull: number, cause: Cause, busy: boolean, seen: Seen): void {
-    const tight = this.m.links[t].find((l) => this.after(l.from, l.keep, this.open[l.id]) === this.ready[t]);
-    if (!tight) return;
-    cause.link[tight.id] = true;
-    if (this.skipped[tight.from]) this.blameReady(tight.from, pull, cause, busy, seen);
-    else this.blameEnd(tight.from, pull, cause, busy, seen);
+    const { m } = this;
+    const blockers = m.links[t].flatMap((l) => (this.skipped[l.from] ? [...this.beyond(l.from)] : [l.from]));
+    const tight = blockers.find((p) => this.afterDropped(p, t) === this.ready[t]);
+    if (tight === undefined) return;
+    const link = m.direct[t].get(tight);
+    if (link) cause.link[link.id] = true;
+    this.blameEnd(tight, pull, cause, busy, seen);
   }
 
   /** t keeps its planned day. Saving days on anything directly before it could free it. */
@@ -410,28 +487,43 @@ export class Scheduler {
     cause.moved[t] = true;
     if (m.doing[t]) return;
     for (const l of m.links[t]) {
-      if (l.keep > 0) cause.dropped[l.from] = true;
+      // Without p, t waits for what p was waiting for. That can only be later if p ran alongside it, or t started before p.
+      if (l.keep > m.work[l.from] || m.links[l.from].some((x) => x.keep > 0)) cause.dropped[l.from] = true;
       this.blameStay(l.from, pull, cause, seen);
     }
     if (m.owner[t] < 0) return;
     for (const o of m.order) {
-      if (o === t) break;
-      if (m.owner[o] !== m.owner[t] || m.together[t][o] || this.skipped[o] || this.to[o] !== NEVER) continue;
+      if (o === t || m.owner[o] !== m.owner[t] || m.together[t][o] || this.skipped[o] || this.to[o] !== NEVER) continue;
+      if (this.comesBefore(t, o)) continue;
       // Work that comes first in the plan but happens after t would push t back if it could start sooner.
       if (!this.skipped[t] && this.from[o] > this.finish[t]) this.blameEnd(o, pull, cause, true, seen);
       else this.blameStay(o, pull, cause, seen);
     }
   }
 
+  /** Why the last `place` found no room for a handover, or why its order went round in a circle. */
+  blameGap(cause: Cause): void {
+    if (this.receivers.length !== 1 || this.circle) { cause.everything = true; return; }
+    // The own task ends later than without the handover. That stays so until something changes either of the two.
+    this.blamePlace(this.delayed, cause);
+    const { to } = this;
+    const handed = to.slice();
+    to.fill(NEVER);
+    this.blamePlace(this.delayed, cause, cause.placesWithout);
+    handed.forEach((who, t) => { to[t] = who; });
+  }
+
+  get wentInACircle(): boolean { return this.circle; }
+
   /** Everything that decides exactly when t takes place. */
-  private blamePlace(t: number, cause: Cause): void {
-    if (cause.places.has(t)) return;
-    cause.places.add(t);
+  private blamePlace(t: number, cause: Cause, places = cause.places): void {
+    if (places.has(t)) return;
+    places.add(t);
     const { m } = this;
     this.effort.used += STEP_OF_BLAME;
     cause.any[t] = true;
-    for (const l of m.links[t]) this.blamePlace(l.from, cause);
-    for (const p of m.behind[t]) this.blamePlace(p, cause);
+    for (const l of m.links[t]) this.blamePlace(l.from, cause, places);
+    for (const p of m.behind[t]) this.blamePlace(p, cause, places);
     const handed = this.to[t] !== NEVER;
     if (m.doing[t] && !handed) return;
     const who = handed ? this.to[t] : m.owner[t];
@@ -439,8 +531,24 @@ export class Scheduler {
     if (handed) cause.to[who] = true;
     for (const o of m.order) {
       if ((this.to[o] !== NEVER ? this.to[o] : m.owner[o]) !== who || o === t) continue;
-      if (handed || (this.to[o] === NEVER && this.position[o] < this.position[t] && !m.together[t][o])) this.blamePlace(o, cause);
+      if (handed || (this.to[o] === NEVER && !this.comesBefore(t, o) && !m.together[t][o])) this.blamePlace(o, cause, places);
     }
+  }
+
+  /** The earliest day p could allow t to start, if every task in `rest` that may be dropped is dropped where that helps. */
+  private soonestAfter(p: number, t: number, rest: Rest): number {
+    if (this.passedBy[p] === t) return this.passed[p];
+    const link = this.m.direct[t].get(p);
+    const dropped = this.skipped[p];
+    let day = dropped ? Infinity : this.after(p, t, link !== undefined && (this.open[link.id] || rest.open[link.id]));
+    if (dropped || (rest.skip[p] && !this.changed[p])) {
+      let beyond = NEVER;
+      for (const l of this.m.links[p]) beyond = Math.max(beyond, this.soonestAfter(l.from, t, rest));
+      day = Math.min(day, beyond);
+    }
+    this.passedBy[p] = t;
+    this.passed[p] = day;
+    return day;
   }
 
   private quickest(t: number, who: number, earliest: number, cut: number): number {

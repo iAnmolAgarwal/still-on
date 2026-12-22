@@ -50,12 +50,13 @@ export function compare(c: Case): string {
       expect(r).toMatchObject({ hurt: byId.get(r.id)!.hurt, money: byId.get(r.id)!.money });
       for (const o of set) expect(ref.outcome(withoutOne(set, o)).works, `${r.id} without ${o.id}`).toBe(false);
       sameDates(r, ref, set);
+      keepsTheRules(c, r, set);
     }
   } else {
     if (got.kind !== 'impossible') throw new Error(`The engine offers ${got.repairs[0].id}, but nothing works.`);
     expect(got.earliest).toBe(text(best.finish));
     expect(got.best?.id ?? '').toBe(best.ids);
-    if (got.best) sameDates(got.best, ref, best.set);
+    if (got.best) { sameDates(got.best, ref, best.set); keepsTheRules(c, got.best, best.set); }
   }
   for (const n of got.proof.needed) expect(n.daysLateWithout > 0 || n.hurtsGoal !== undefined).toBe(true);
   for (const n of got.proof.nearMisses) {
@@ -74,6 +75,34 @@ function withoutOne(set: Option[], out: Option): Option[] {
     left = left.filter((o) => (o.onlyWith ?? []).every((id) => left.some((x) => x.id === id)));
   }
   return left;
+}
+
+/** Read off the finished dates, without knowing how either side got to them. */
+function keepsTheRules({ plan }: Case, r: Repair, set: Option[]): void {
+  const at = r.schedule;
+  const open = plan.tasks.filter((t) => t.status !== 'done' && !at[t.id].skipped);
+  const works = (d: string) => !plan.calendar.weekend.includes(new Date(d).getUTCDay()) && !plan.calendar.holidays.includes(d);
+  // Running work keeps its start when it is handed over, so of the new owner's days only the last one is sure.
+  const takenOver = new Set(open.filter((t) => t.status === 'doing' && at[t.id].owner !== t.owner).map((t) => t.id));
+  const from = (id: string) => (takenOver.has(id) ? at[id].end : at[id].start < plan.today ? plan.today : at[id].start);
+  for (const a of open) {
+    expect(at[a.id].end >= plan.today, `${a.id} ends in the past`).toBe(true);
+    if (a.status === 'doing') expect(at[a.id].start).toBe(a.start);
+    else expect(at[a.id].start >= plan.today, `${a.id} starts in the past`).toBe(true);
+    for (const b of open) {
+      const sameHands = a !== b && at[a.id].owner !== null && at[a.id].owner === at[b.id].owner;
+      const plannedTogether = a.owner === b.owner && a.start <= b.end && b.start <= a.end;
+      const bothRunning = a.status === 'doing' && b.status === 'doing' && a.owner === b.owner;
+      const onDaysOff = [a, b].some((t) => at[t.id].start === t.start && !works(t.start) && !works(t.end));
+      if (sameHands && !plannedTogether && !bothRunning && !onDaysOff) {
+        expect(from(a.id) > at[b.id].end || from(b.id) > at[a.id].end, `${a.id} and ${b.id} at once in ${r.id}`).toBe(true);
+      }
+      const opened = set.some(({ change: x }) => x.kind === 'overlap' && x.task === a.id && x.before === b.id);
+      if (a.status === 'todo' && a.blockedBy.includes(b.id) && a.start > b.end) {
+        expect(opened ? at[a.id].start >= at[b.id].start : at[a.id].start > at[b.id].end, `${a.id} too early after ${b.id} in ${r.id}`).toBe(true);
+      }
+    }
+  }
 }
 
 function sameDates(r: Repair, ref: Reference, set: Option[]): void {

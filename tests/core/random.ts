@@ -12,8 +12,13 @@ export function seeded(seed: number): () => number {
 }
 
 export interface Case { plan: Plan; slips: Slip[]; options: Option[]; yes: string[] }
-export interface Size { tasks: [number, number]; people: [number, number]; options: [number, number]; span: number; tidy?: boolean }
+export interface Size { tasks: [number, number]; people: [number, number]; options: [number, number]; span: number; tidy?: boolean; kinds?: readonly Change['kind'][]; disorder?: number }
 export const SMALL: Size = { tasks: [3, 8], people: [1, 4], options: [2, 7], span: 14 };
+/** Few people who take over a lot from each other, and many tasks that are planned before what they wait for. */
+export const TAKEOVERS: Size = {
+  tasks: [3, 7], people: [2, 3], options: [2, 6], span: 9, disorder: 0.45,
+  kinds: ['handover', 'handover', 'handover', 'handover', 'skip', 'overlap', 'later', 'shorten'],
+};
 
 const TODAY = Date.UTC(2027, 0, 4) / 864e5;
 
@@ -31,7 +36,7 @@ export function randomCase(seed: number, size: Size = SMALL): Case {
   for (let i = 0; i < count; i++) {
     const blockedBy = tasks.filter(() => r() < (size.tidy ? 2 / count : 0.35)).map((t) => t.id);
     const after = Math.max(today - 6, ...blockedBy.map((id) => endOf(tasks.find((t) => t.id === id)!) + 1));
-    let s = blockedBy.length > 0 && r() < 0.8 ? after + (r() < 0.7 ? 0 : int(1, 3)) : today - 6 + int(0, size.span);
+    let s = blockedBy.length > 0 && r() < 1 - (size.disorder ?? 0.2) ? after + (r() < 0.7 ? 0 : int(1, 3)) : today - 6 + int(0, size.span);
     if (size.tidy || r() < 0.85) s = weekday(s);
     let e = s + int(0, 5);
     if (size.tidy || r() < 0.85) e = weekday(e);
@@ -54,7 +59,7 @@ export function randomCase(seed: number, size: Size = SMALL): Case {
   const n = open.length === 0 ? 0 : int(...size.options);
   for (let i = 0; i < n; i++) {
     const t = r() < 0.05 ? pick(tasks) : pick(open);
-    const kind = pick(['shorten', 'shorten', 'skip', 'handover', 'overlap', 'later'] as const);
+    const kind = pick(size.kinds ?? (['shorten', 'shorten', 'skip', 'handover', 'overlap', 'later'] as const));
     let change: Change;
     if (kind === 'shorten' || kind === 'later') change = { kind, task: t.id, days: int(1, 3) };
     else if (kind === 'skip') change = { kind, task: t.id };
