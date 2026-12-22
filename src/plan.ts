@@ -1,4 +1,4 @@
-import type { Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } from '../core/types';
+import type { Change, Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } from '../core/types';
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import type { Caller } from './ports';
@@ -159,31 +159,58 @@ export function planAndNotes(view: View): { plan: Plan; notes: PlanNote[] } {
   const own = new Set(record.own);
   // Finished sample work is there to compare with. It was never part of this plan.
   const seen = [...view.tasks.values()].filter((t) => !t.skipped && t.mark.took === undefined).sort((a, b) => (a.start ?? a.end ?? '').localeCompare(b.start ?? b.end ?? '') || a.key.localeCompare(b.key));
-  const skipped = new Set([...view.tasks.values()].filter((t) => t.skipped).map((t) => t.key));
   const tasks = seen.map((t) => {
     const pushed = plannedDates(view, t);
     return {
       id: t.key, title: t.title, project: t.projectName || t.projectKey, owner: t.owner, status: t.status, ...(t.mark.kind ? { type: t.mark.kind } : {}),
       ...(pushed ?? { start: t.start, end: t.end }),
-      blockedBy: t.status === 'done' ? [] : t.blockers.map((b) => b.key).filter((k) => !skipped.has(k)),
+      blockedBy: t.status === 'done' ? [] : waitsFor(view, t),
     };
   });
   const dated = tasks.filter((t): t is Task => !!t.end || !!t.start);
   const has = new Set(tasks.map((t) => t.id));
   const undone = new Set(dated.filter((t) => t.status !== 'done').map((t) => t.id));
-  const needs = record.needs?.filter((k) => has.has(k))
-    ?? record.picked?.filter((k) => undone.has(k))
-    ?? (record.goalTask ? [record.goalTask].filter((k) => has.has(k)) : dated.filter((t) => own.has(t.id) && t.status !== 'done' && (t.end ?? t.start) <= record.date).map((t) => t.id));
+  const needs = record.needs && pastSkipped(view, record.needs).filter((k) => has.has(k))
+    || record.picked && pastSkipped(view, record.picked).filter((k) => undone.has(k))
+    || (record.goalTask ? pastSkipped(view, [record.goalTask]).filter((k) => has.has(k)) : dated.filter((t) => own.has(t.id) && t.status !== 'done' && (t.end ?? t.start) <= record.date).map((t) => t.id));
   const goal: Goal = { id: record.id, title: record.goalTitle ?? record.title, date: record.date, needs, project: tasks.find((t) => own.has(t.id))?.project ?? record.projectName };
   const { plan, notes } = tidy({
     id: record.id, title: record.title, today: view.today, tasks, people: peopleIn(view), goal,
-    protectedGoals: [...record.protects, ...otherProjects(dated, own, goal)], calendar: record.calendar,
+    protectedGoals: [...record.protects.map((g) => ({ ...g, needs: pastSkipped(view, g.needs) })), ...otherProjects(dated, own, goal)], calendar: record.calendar,
     ...(record.currency ? { currency: record.currency } : {}),
   });
   const hidden = [...view.tasks.keys()].filter((k) => !view.visible.has(k));
   return { plan, notes: notes.filter((n) => !hidden.some((k) => n.task === k || n.text.includes(k))) };
 }
 export function toPlan(view: View): Plan { return planAndNotes(view).plan; }
+
+/**
+ * A skipped task takes no time, but what came after it still waits for what came before it (ENGINE.md, rule 3).
+ * Leaving the link out instead would call a plan on track that isn't.
+ */
+function waitsFor(view: View, task: Seen): TaskId[] {
+  // By way of a skipped task a task can lead back to itself. That holds nobody up.
+  const direct = task.blockers.map((b) => b.key);
+  return pastSkipped(view, direct).filter((k) => k !== task.key || direct.includes(k));
+}
+/** These tasks, with every skipped one replaced by what it waited for. */
+function pastSkipped(view: View, keys: TaskId[]): TaskId[] {
+  const found = new Set<TaskId>();
+  const passed = new Set<TaskId>();
+  const queue = [...keys];
+  for (let key = queue.pop(); key; key = queue.pop()) {
+    const task = view.tasks.get(key);
+    if (!task?.skipped) { found.add(key); continue; }
+    if (passed.has(key)) continue;
+    passed.add(key);
+    // A finished task has had its turn, so what it once waited for no longer matters.
+    if (task.status !== 'done') queue.push(...task.blockers.map((b) => b.key));
+  }
+  return [...found].sort();
+}
+
+/** An overlap cuts a link in Jira, so there has to be one between just these two tasks. */
+export const canOverlap = (view: View, change: Change) => change.kind !== 'overlap' || !!view.tasks.get(change.task)?.blockers.some((b) => b.key === change.before);
 
 /** Which tasks wait for each other in a circle, in words. Names nothing the person can't see. */
 export function circleProblem(error: PlanError, view: View) {

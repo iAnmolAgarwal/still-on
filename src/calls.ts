@@ -6,7 +6,7 @@ import { PlanError, suggestions, solve } from './engine';
 import { hider, INCOMPLETE, tasksIn } from './hide';
 import { ask, fetchTasks, few, myPermissions, searchTasks, type Seen } from './jira';
 import { recordPage } from './page';
-import { circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, type View } from './plan';
+import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, type View } from './plan';
 import { path, type Caller } from './ports';
 import { addSample, removeSample } from './sample';
 import {
@@ -24,6 +24,7 @@ type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Api[C]['r
 const UNDO_DAYS = 7;
 /** A save is over after 25 seconds at the latest, so one that is still marked busy after this has died. */
 const DEAD_AFTER = 60_000;
+const THROUGH_SKIPPED = 'This task waits for the other one only through a task that is skipped, so there is no link between them to cut. Link the two tasks in Jira first.';
 const HALFWAY = 'The last save stopped halfway. Save again to finish it, and after that you can undo it.';
 
 const incompleteNote = (view: View) => (view.incomplete ? { incomplete: INCOMPLETE } : {});
@@ -36,7 +37,7 @@ async function optionsFor(caller: Caller, view: View, plan: Plan, slips: Slip[] 
     readHistory(caller, view),
   ]);
   const inPlan = new Set(plan.tasks.map((t) => t.id));
-  const usable = recorded.filter((o) => tasksIn(o.change).every((k) => inPlan.has(k)));
+  const usable = recorded.filter((o) => tasksIn(o.change).every((k) => inPlan.has(k)) && canOverlap(view, o.change));
   const found = inWords(view, () => suggestions(plan, slips, history, (k) => view.tasks.get(k)?.kinds ?? [], usable));
   return mergeOptions(usable, [...found, ...roomElsewhere(plan)]);
 }
@@ -155,20 +156,21 @@ const readPlan: Handler<'readPlan'> = async (caller, asked) => {
   };
 };
 
-/** People with a partial view calculate with what they can see, so nothing hidden can leak through a result. */
-function onlyVisible(view: View): View {
-  return view.incomplete ? { ...view, tasks: new Map([...view.tasks].filter(([k]) => view.visible.has(k))) } : view;
-}
-
+/**
+ * Somebody with a partial view gets the right dates, because hidden tasks count, but only repairs made of
+ * options they can see, and no trace of the rest.
+ */
 const tryslip: Handler<'tryslip'> = async (caller, asked) => {
-  const view = onlyVisible(await openPlanInside(caller, asked.plan));
+  const view = await openPlanInside(caller, asked.plan);
   const plan = toPlan(view);
-  const slip = slipIn(asked.slip, plan);
+  const slip = slipIn(asked.slip, hider(view, []).plan(plan));
   const slips = allSlips(view, slip);
-  const options = await optionsFor(caller, view, plan, slips);
+  const every = await optionsFor(caller, view, plan, slips);
+  const show = hider(view, every);
+  const options = show.options(every);
   const result = inWords(view, () => solve(plan, slips, options, []));
-  const displaced = result.kind === 'plans' ? result.repairs.flatMap((r) => displacedBy(r, plan)) : [];
-  return { result, options, ...(displaced.length ? { displaced } : {}), ...incompleteNote(view) };
+  const displaced = result.kind === 'plans' ? result.repairs.flatMap((r) => displacedBy(r, plan)).filter((d) => view.visible.has(d.task)) : [];
+  return { result: show.result(result), options, ...(displaced.length ? { displaced } : {}), ...incompleteNote(view) };
 };
 
 const startRescue: Handler<'startRescue'> = async (caller, asked) => {
@@ -303,6 +305,7 @@ const answer: Handler<'answer'> = async (caller, asked) => {
   const plan = toPlan(view);
   const every = everyOption(record);
   const given = answerIn(asked.answer, every, plan, caller, plays(view));
+  if (given.verdict === 'counter' && !canOverlap(view, given.offer.change)) throw stop('bad-input', THROUGH_SKIPPED);
   const at = given.at;
   const before = record.answers.find((a) => a.option === given.option && a.person === given.person);
   const repeated = before && before.verdict === given.verdict && given.verdict !== 'counter' && (given.verdict === 'yes' || (before as { reason: string }).reason === given.reason);
@@ -527,7 +530,8 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
     const waiting = asking ? waitingFor(asking) : [];
     const option = asking && everyOption(asking).find((o) => o.change.task === seen.key && waiting.some((w) => w.option === o.id));
     if (!view.inside && !option?.ask.includes(caller.person)) continue;
-    const suggested = view.inside ? (await optionsFor(caller, onlyVisible(view), toPlan(onlyVisible(view)))).filter((o) => o.source === 'evidence' && o.change.task === seen.key) : [];
+    const all = view.inside ? await optionsFor(caller, view, plan, notice(view)) : [];
+    const suggested = hider(view, all).options(all).filter((o) => o.source === 'evidence' && o.change.task === seen.key);
     return { plan: show.plan(plan), recorded, suggested, question: asking && option ? { rescue: show.rescue(asking), option: show.options([option])[0]!, repair: show.repair(asking.chosen!) } : null, ...incompleteNote(view) };
   }
   return nothing;
@@ -542,7 +546,9 @@ const recordOption: Handler<'recordOption'> = async (caller, asked) => {
   const view = await openPlanInside(caller, record.id);
   if (seen.owner !== caller.person && !view.may.has('EDIT_ISSUES')) throw stop('not-allowed', "Only the task's owner, or somebody who may edit tasks here, can write this down.");
   const plan = shownPlan(view);
-  if (changeIn(asked.change, plan).task !== seen.key) throw stop('bad-input', 'That change is about another task.');
+  const change = changeIn(asked.change, plan);
+  if (change.task !== seen.key) throw stop('bad-input', 'That change is about another task.');
+  if (!canOverlap(view, change)) throw stop('bad-input', THROUGH_SKIPPED);
   const option: Option = { ...optionIn({ change: asked.change, hurt: asked.hurt, loses: asked.loses, money: asked.money, how: asked.how }, plan, caller.person), id: `rec-${caller.world.id()}`, source: 'recorded' };
   const before = await readOptions(caller.world.store, [seen.key]);
   const same = before.find((o) => JSON.stringify([o.change, o.hurt, o.loses, o.money, o.how]) === JSON.stringify([option.change, option.hurt, option.loses, option.money, option.how]));

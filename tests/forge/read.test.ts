@@ -150,6 +150,22 @@ describe('what a person may not see', () => {
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).incomplete).toBeUndefined();
   });
 
+  it('still counts a hidden task that holds up the date, without naming it', async () => {
+    const l = await launch(({ jira }) => {
+      jira.project('SEC', { name: 'Secret merger', hiddenFrom: new Set(['dan']) });
+      jira.task('SEC-9', { summary: 'Sign the merger', assignee: 'ben', start: '2027-01-07', due: '2027-01-08' });
+    });
+    // Design -> merger -> packing: the only way from the late task to the date runs through the hidden one.
+    l.jira.links = l.jira.links.filter((x) => x.blocked !== 'KET-2' && x.blocked !== 'KET-3');
+    l.jira.links.push({ id: '71', blocker: 'KET-1', blocked: 'SEC-9' }, { id: '72', blocker: 'SEC-9', blocked: 'KET-3' });
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    const asked = { plan: l.plan, slip: { task: 'KET-1', days: 9 } };
+    const [boss, dan] = [await ok('tryslip', l.as('boss'), asked), await ok('tryslip', l.as('dan'), asked)];
+    expect(boss.result.kind).not.toBe('on-track');
+    expect(dan.result).toMatchObject({ kind: boss.result.kind, without: { daysLate: (boss.result as { without: { daysLate: number } }).without.daysLate } });
+    expect(JSON.stringify(dan)).not.toMatch(/SEC|merger/i);
+  });
+
   it('does not let somebody with a partial view start asking or save', async () => {
     const l = await withSecret();
     const { result } = await ok('tryslip', l.as('dan'), { plan: l.plan, slip: { task: 'KET-1', days: 2 } });
