@@ -13,8 +13,6 @@ interface Node { set: Combo; hurt: number; people: number; money: number }
 export interface Found { set: Combo; pull: number; finish: number }
 
 interface Limits {
-  /** The main goal has to end by this day. Its own date unless given. */
-  target?: number;
   /** Leave out options that drop a task. */
   keepAll?: boolean;
   /** Only sets that hurt less than this. */
@@ -171,7 +169,26 @@ export class Space {
   }
 
   /** The first combo in this order that works within the limits, or null if none does. */
-  find(order: Order, { target = this.m.goals[0].date, keepAll = false, below = Infinity }: Limits = {}): Found | null {
+  find(order: Order, limits: Limits = {}): Found | null {
+    for (const found of this.search(order, { target: this.m.goals[0].date, ...limits })) return found;
+    return null;
+  }
+
+  /** The combo with the earliest finish, the cheapest one among equals. */
+  findEarliest(): Found {
+    let best: Found = { set: [], ...this.earliest([]) };
+    const limits = { target: best.finish - 1 };
+    for (const { set } of this.search('cheapest', limits)) {
+      best = { set, ...this.earliest(set) };
+      // A cause for missing a later day is also a cause for missing an earlier one, so the search can just go on.
+      limits.target = best.finish - 1;
+    }
+    return best;
+  }
+
+  /** Yields combos that work, in order. If the caller then lowers `target`, it goes on from there. */
+  private *search(order: Order, limits: Limits & { target: number }): Generator<Found> {
+    const { keepAll = false, below = Infinity } = limits;
     const rest = keepAll ? this.allButSkips : this.all;
     const allowed = this.items.map((u) => !keepAll || u.with.every((k) => this.items[k].move.kind !== 'skip'));
     const heap = new Heap<Node>((a, b) => this.compare(a, b, order));
@@ -181,9 +198,11 @@ export class Space {
       if (this.effort.spent) {
         throw new PlanError('too-many-options', 'These options can be combined in too many ways to prove the best answer. Remove the options that matter least and try again.');
       }
-      const cause = new Cause(this.m);
-      const found = this.judge(node.set, target, cause);
-      if (found) return found;
+      let cause = new Cause(this.m);
+      for (let found = this.judge(node.set, limits.target, cause); found; found = this.judge(node.set, limits.target, cause)) {
+        yield found;
+        cause = new Cause(this.m);
+      }
       for (let j = 0; j < this.items.length; j++) {
         if (!allowed[j] || node.set.includes(j) || !this.items[j].with.some((k) => cause.touchedBy(this.items[k].move))) continue;
         const set = this.add(node.set, j);
@@ -192,19 +211,8 @@ export class Space {
         const next = this.node(set);
         if (next.hurt >= below) continue;
         this.load(set);
-        if (this.schedule.soonest(rest) <= target) heap.push(next);
+        if (this.schedule.soonest(rest) <= limits.target) heap.push(next);
       }
-    }
-    return null;
-  }
-
-  /** The combo with the earliest finish, the cheapest one among equals. Asks for one day better until there is none. */
-  findEarliest(): Found {
-    let best: Found = { set: [], ...this.earliest([]) };
-    for (;;) {
-      const next = this.find('cheapest', { target: best.finish - 1 });
-      if (!next) return best;
-      best = { set: next.set, ...this.earliest(next.set) };
     }
   }
 
