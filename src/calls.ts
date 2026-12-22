@@ -8,6 +8,7 @@ import { ask, fetchTasks, few, myPermissions, searchTasks, type Seen } from './j
 import { recordPage } from './page';
 import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, type View } from './plan';
 import { path, type Caller } from './ports';
+import { same } from './same';
 import { addSample, removeSample } from './sample';
 import {
   addTo, clearActive, claimActive, plansIn, plansWatching, readActive, readOptions, readRescue, setActive,
@@ -112,8 +113,8 @@ const createPlan: Handler<'createPlan'> = async (caller, asked) => {
   if (!may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to make a plan.');
 
   const ids = (await store.get<string[]>(plansIn(key))) ?? [];
-  const same = [...(await store.getMany<PlanRecord>(ids.map((id) => `plan:${id}`))).values()].find((r) => r.title === title && r.date === date && r.goalTask === goalTask && (picked ? r.picked?.join() === picked.join() : r.jql === jql));
-  if (same) return shownPlan(await openPlanInside(caller, same.id));
+  const made = [...(await store.getMany<PlanRecord>(ids.map((id) => `plan:${id}`))).values()].find((r) => r.title === title && r.date === date && r.goalTask === goalTask && (picked ? r.picked?.join() === picked.join() : r.jql === jql));
+  if (made) return shownPlan(await openPlanInside(caller, made.id));
 
   const [me, project] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/myself`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${key}`)]);
   const timeZone = me.timeZone ?? 'UTC';
@@ -551,8 +552,8 @@ const recordOption: Handler<'recordOption'> = async (caller, asked) => {
   if (!canOverlap(view, change)) throw stop('bad-input', THROUGH_SKIPPED);
   const option: Option = { ...optionIn({ change: asked.change, hurt: asked.hurt, loses: asked.loses, money: asked.money, how: asked.how }, plan, caller.person), id: `rec-${caller.world.id()}`, source: 'recorded' };
   const before = await readOptions(caller.world.store, [seen.key]);
-  const same = before.find((o) => JSON.stringify([o.change, o.hurt, o.loses, o.money, o.how]) === JSON.stringify([option.change, option.hurt, option.loses, option.money, option.how]));
-  if (same) return same;
+  const known = before.find((o) => same({ ...o, id: '' }, { ...option, id: '' }));
+  if (known) return known;
   if (before.length >= 10) throw stop('too-big', 'This task already has 10 options written down. Remove one first.');
   await writeOptions(caller.world.store, seen.key, [...before, option]);
   return option;

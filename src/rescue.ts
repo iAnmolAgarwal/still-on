@@ -5,6 +5,7 @@ import type { Fact, RescueRecord, TaskEdit } from './records';
 import { factsOf, notice, type View } from './plan';
 import { agreement, solve } from './engine';
 import { tasksIn } from './hide';
+import { same } from './same';
 import { changeText, clean, daysText, namesFrom, optionText, type Names } from './words';
 
 /** The slip people are looking at, plus everything else that is late, so no lateness is left out of the sum. */
@@ -22,7 +23,7 @@ export const mergeOptions = (first: Option[], more: Option[]) => [...first, ...m
 export function changedTasks(before: Record<TaskId, Fact>, view: View): TaskId[] {
   const now = factsOf(view);
   const known = Object.keys(before);
-  return known.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(now[k])).sort();
+  return known.filter((k) => !same(before[k], now[k])).sort();
 }
 
 const says = (f: Fact | undefined, names: Names) => (f ? [`${f.start ?? '?'} to ${f.end ?? '?'}`, names.person(f.owner), f.skipped ? 'skipped' : f.status].join(', ') : 'no longer there');
@@ -68,10 +69,10 @@ export function recalculate(record: RescueRecord, view: View, plan: Plan, at: st
   const stage: RescueStage = !chosen ? 'choosing' : chosen.toAsk.length ? 'asking' : 'agreed';
   const names = namesFrom(plan);
   const log = [...record.log];
-  const same = chosen && record.chosen && sameSet(chosen.options, record.chosen.options);
+  const unchanged = chosen && record.chosen && sameSet(chosen.options, record.chosen.options);
   if (result.kind === 'on-track') log.push({ at, who: 'plan-b', text: 'The date holds without any change now.' });
   else if (!chosen) log.push({ at, who: 'plan-b', text: `No plan makes the date any more. The earliest date possible is ${result.kind === 'impossible' ? result.earliest : 'unknown'}.` });
-  else if (!same) {
+  else if (!unchanged) {
     const about = everyOption(record).filter((o) => chosen.options.includes(o.id));
     log.push({ at, who: 'plan-b', tasks: about.flatMap((o) => tasksIn(o.change)), text: `The best plan is now: ${about.map((o) => optionText(o, names)).join('; ')}.` });
   }

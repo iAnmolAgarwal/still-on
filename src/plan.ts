@@ -3,6 +3,7 @@ import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import type { Caller } from './ports';
 import { addTo, plansWatching, readPlanRecord, valueNow, writePlanRecord, type Fact, type PlanRecord, type TaskEdit } from './records';
+import { same } from './same';
 import { stop } from './trouble';
 
 export const MOST_TASKS = 500;
@@ -119,13 +120,12 @@ async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: Ta
     agreed[key] = before && before.end < dates.end ? before : dates;
   }
   const next = { ...record, own: own.sort(), elsewhere: elsewhere.sort(), agreed, owed };
-  if (JSON.stringify([next.own, next.elsewhere, sorted(next.agreed), owed]) === JSON.stringify([record.own, record.elsewhere, sorted(record.agreed), record.owed ?? []])) return;
+  if (same(next, { ...record, owed: record.owed ?? [] })) return;
   const projects = new Set([...own, ...elsewhere].map((k) => view.tasks.get(k)!.projectKey));
   await writePlanRecord(caller.world.store, next);
   for (const project of projects) await addTo(caller.world.store, plansWatching(project), record.id);
   view.record = next;
 }
-const sorted = (agreed: PlanRecord['agreed']) => Object.entries(agreed).sort(([a], [b]) => a.localeCompare(b));
 
 export async function openPlan(caller: Caller, id: unknown): Promise<View> {
   const record = typeof id === 'string' ? await readPlanRecord(caller.world.store, id) : undefined;

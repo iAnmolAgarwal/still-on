@@ -4,6 +4,7 @@ import type { TaskId } from '../core/types';
 import { ask, blockType, fetchTasks, few, findFields, lacking, link, MARK, SKIPPED_LABEL, type Mark, type Permission, type Seen } from './jira';
 import { path, type Caller } from './ports';
 import { valueNow, type TaskEdit } from './records';
+import { same } from './same';
 import { explain, JiraRefused, stop, type Stop } from './trouble';
 
 export const flip = (edit: TaskEdit): TaskEdit => ({ ...edit, from: edit.to, to: edit.from });
@@ -48,7 +49,7 @@ async function writeTask(caller: Caller, task: Seen, edits: TaskEdit[]) {
   const send = () => ask(caller, 'user', 'PUT', path`/rest/api/3/issue/${task.key}`, {
     fields,
     ...(labels.length ? { update: { labels } } : {}),
-    ...(JSON.stringify(mark) !== JSON.stringify(task.mark) ? { properties: [{ key: MARK, value: mark }] } : {}),
+    ...(!same(mark, task.mark) ? { properties: [{ key: MARK, value: mark }] } : {}),
   });
   try { await send(); } catch (error) {
     // The project has no such field on its tasks. An empty field can be kept by Still On instead; a filled one can't.

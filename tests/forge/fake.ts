@@ -241,12 +241,15 @@ export class FakeJira {
   }
 }
 
+/** The real storage gives objects back with their keys in another order than they were written in. */
+const reordered = (v: unknown): unknown => (Array.isArray(v) ? v.map(reordered) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, reordered(x)])) : v);
+
 /** Storage with the real one's rules about keys and sizes, and a count of what would be billed. */
 export class MemoryStore implements Store {
   data = new Map<string, string>();
   bytesRead = 0; bytesWritten = 0;
   private check(key: string) { if (!KEY_RULE.test(key) || key.length > 500) throw new Error(`Storage refuses the key ${key}`); }
-  async get<T>(key: string) { this.check(key); const text = this.data.get(key); this.bytesRead += text?.length ?? 1024; return text === undefined ? undefined : JSON.parse(text) as T; }
+  async get<T>(key: string) { this.check(key); const text = this.data.get(key); this.bytesRead += text?.length ?? 1024; return text === undefined ? undefined : reordered(JSON.parse(text)) as T; }
   async getMany<T>(keys: string[]) { const found = new Map<string, T>(); for (const k of keys) { const v = await this.get<T>(k); if (v !== undefined) found.set(k, v); } return found; }
   async set(key: string, value: unknown) { this.check(key); const text = JSON.stringify(value); if (text === undefined || text === 'null') throw new Error('Storage refuses empty values'); if (text.length > 240 * 1024) throw new Error('Storage refuses values over 240 KiB'); this.bytesWritten += text.length; this.data.set(key, text); }
   async claim(key: string, value: unknown) { if (this.data.has(key)) return false; await this.set(key, value); return true; }
