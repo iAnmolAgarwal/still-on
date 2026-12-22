@@ -1,0 +1,261 @@
+/**
+ * The sample launch as real Jira tasks, made in the project that is open. Not in a project of its own:
+ * creating projects needs the "Manage Jira global settings" permission at install and a Jira admin at run time,
+ * and whoever opened Still On is in a project already.
+ *
+ * It is made in small steps. Each call does as many as fit into its time and says how far it is.
+ */
+import type { Change, Option, TaskId } from '../core/types';
+import { sampleLaunch, type Sample } from './engine';
+import { ask, blockType, fetchTasks, few, findFields, link, MARK, myPermissions, searchTasks, type Mark, type Seen } from './jira';
+import { dayIn } from './plan';
+import { path, type Caller } from './ports';
+import { addTo, clearActive, plansIn, plansWatching, takeFrom, writeOptions, writePlanRecord, planKey, readActive } from './records';
+import { explain, JiraRefused, stop } from './trouble';
+
+export const SAMPLE_LABEL = 'still-on-sample';
+const PER_STEP = 10;
+/** Longer than any call can run, so a turn older than this belongs to a call that died. */
+const TURN_MS = 30_000;
+
+interface Step { kind: 'tasks' | 'links' | 'status' | 'plan'; from: number; count: number }
+interface State {
+  id: string;
+  project: string;
+  projectName: string;
+  timeZone: string;
+  today: string;
+  /** Part of the sample -> the Jira task made for it. */
+  keys: Record<string, TaskId>;
+  done: number;
+  /** Set once removal has begun, so nothing new is added while things disappear. */
+  removing?: boolean;
+  removed: number;
+}
+interface Piece { part: string; title: string; status: 'todo' | 'doing' | 'done'; start: string; end: string; blockedBy: string[]; mark: Mark }
+
+const stateKey = (project: string) => `sample:${project}`;
+
+function pieces(sample: Sample, id: string): Piece[] {
+  const open = sample.plan.tasks.map((t): Piece => ({
+    part: t.id, title: t.title, status: t.status, start: t.start, end: t.end, blockedBy: t.blockedBy,
+    mark: { sample: id, part: t.id, project: t.project, ...(t.owner ? { owner: t.owner } : {}), ...(t.type ? { kind: t.type } : {}) },
+  }));
+  const finished = sample.finished.map((t): Piece => ({
+    part: t.id, title: t.title, status: 'done', start: t.start, end: t.end, blockedBy: [],
+    mark: { sample: id, part: t.id, project: sample.plan.goal.project, ...(t.owner ? { owner: t.owner } : {}), kind: t.type, took: t.days },
+  }));
+  return [...finished, ...open];
+}
+function stepsFor(all: Piece[]): Step[] {
+  const chunk = (kind: Step['kind'], total: number, size: number) => Array.from({ length: Math.ceil(total / size) }, (_, i) => ({ kind, from: i * size, count: Math.min(size, total - i * size) }));
+  return [...chunk('tasks', all.length, PER_STEP), ...chunk('links', linksOf(all).length, PER_STEP), ...chunk('status', moving(all).length, PER_STEP), { kind: 'plan', from: 0, count: 1 }];
+}
+const linksOf = (all: Piece[]) => all.flatMap((p) => p.blockedBy.map((b) => ({ blocker: b, blocked: p.part })));
+const moving = (all: Piece[]) => all.filter((p) => p.status !== 'todo');
+
+/** One call at a time does a given step. Somebody pressing the button twice just sees the progress of the first. */
+async function turn(caller: Caller, name: string): Promise<string | null> {
+  const { store, now } = caller.world;
+  for (let n = 0; ; n++) {
+    const key = `turn:${name}:${n}`;
+    if (await store.claim(key, now().getTime())) return key;
+    const since = await store.get<number>(key);
+    if (since !== undefined && now().getTime() - since < TURN_MS) return null;
+  }
+}
+
+export async function addSample(caller: Caller, projectKey: unknown): Promise<{ plan: string; made: number; total: number }> {
+  const { store, now } = caller.world;
+  if (typeof projectKey !== 'string' || !projectKey || projectKey !== caller.projectKey) throw stop('bad-input', 'Open Still On in the project that should get the sample.');
+  let state = await store.get<State>(stateKey(projectKey));
+  if (state?.removing) throw stop('bad-input', 'The sample is being removed right now. Add it again when that is finished.');
+  if (!state) {
+    const may = await myPermissions(caller, projectKey, ['CREATE_ISSUES', 'EDIT_ISSUES', 'LINK_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES']);
+    const words = { CREATE_ISSUES: 'create', EDIT_ISSUES: 'edit', LINK_ISSUES: 'link', TRANSITION_ISSUES: 'move', DELETE_ISSUES: 'delete' } as const;
+    const missing = (Object.keys(words) as (keyof typeof words)[]).filter((p) => !may.has(p));
+    if (missing.length) throw stop('not-allowed', `To add the sample and remove it again, you need permission to ${missing.map((p) => words[p]).join(', ')} tasks in this project. Try a project where you are an admin.`);
+    const [me, project] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/myself`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${projectKey}`)]);
+    const timeZone = me.timeZone ?? 'UTC';
+    const fresh: State = { id: caller.world.id(), project: projectKey, projectName: project.name, timeZone, today: dayIn(timeZone, now()), keys: {}, done: 0, removed: 0 };
+    state = (await store.claim(stateKey(projectKey), fresh)) ? fresh : (await store.get<State>(stateKey(projectKey)))!;
+  }
+  const sample = sampleLaunch(state.today);
+  const all = pieces(sample, state.id);
+  const steps = stepsFor(all);
+  const total = steps.reduce((n, s) => n + s.count, 0);
+  const progress = (s: State) => ({ plan: s.id, made: steps.slice(0, s.done).reduce((n, step) => n + step.count, 0), total });
+
+  // A few seconds per call, so the page can show that something is happening.
+  const pause = now().getTime() + 4000;
+  while (state.done < steps.length && now().getTime() < pause) {
+    const name = `sample:${state.id}:${state.done}`;
+    const mine = await turn(caller, name);
+    if (!mine) break;
+    if ((await store.get<State>(stateKey(projectKey)))?.removing !== undefined) break;
+    try {
+      state = { ...(await doStep(caller, state, steps[state.done]!, all, sample, !mine.endsWith(':0'))), done: state.done + 1 };
+      await store.set(stateKey(projectKey), state);
+    } catch (error) {
+      // The next call may go ahead at once, but knows that this one can have done part of the work.
+      await store.set(mine, 0);
+      throw explain(error, 'make the sample tasks');
+    }
+  }
+  if (state.done === steps.length) await store.remove(steps.flatMap((_, i) => [0, 1, 2].map((n) => `turn:sample:${state!.id}:${i}:${n}`)));
+  return progress(state);
+}
+
+async function doStep(caller: Caller, state: State, step: Step, all: Piece[], sample: Sample, again: boolean): Promise<State> {
+  const range = <T>(list: T[]) => list.slice(step.from, step.from + step.count);
+  switch (step.kind) {
+    case 'tasks': return { ...state, keys: { ...state.keys, ...(await makeTasks(caller, state, range(all), again)) } };
+    case 'links': {
+      const type = await blockType(caller).catch((error) => { throw error instanceof JiraRefused && !error.busy ? stop('bad-input', 'Links between tasks are switched off in this Jira. A Jira admin can switch them on under System, Issue linking.') : error; });
+      await few(range(linksOf(all)), (l) => link(caller, 'user', type, state.keys[l.blocker]!, state.keys[l.blocked]!));
+      return state;
+    }
+    case 'status': await few(range(moving(all)), (p) => moveTo(caller, state.keys[p.part]!, p.status as 'doing' | 'done')); return state;
+    case 'plan': await makePlan(caller, state, sample); return state;
+  }
+}
+
+async function makeTasks(caller: Caller, state: State, wanted: Piece[], again: boolean): Promise<Record<string, TaskId>> {
+  const keys: Record<string, TaskId> = {};
+  if (again) {
+    // The call before this one died. What it managed to make carries our mark, so it is found instead of made twice.
+    // The search index needs a moment to know about them.
+    await caller.world.sleep(3000);
+    const { tasks } = await searchTasks(caller, 'user', `project = "${state.project}" AND created >= -1d ORDER BY created DESC`, 300);
+    for (const t of tasks) if (t.mark.sample === state.id && t.mark.part) keys[t.mark.part] = t.key;
+  }
+  const { type, has } = await taskType(caller, state.project);
+  const { start } = await findFields(caller);
+  const startField = start.find((f) => has.has(f)) ?? start[0];
+  const missing = wanted.filter((p) => !keys[p.part]);
+  if (missing.length) Object.assign(keys, await create(caller, state.project, type, has, startField, missing));
+  // Fields that aren't on the project's create screen can still be set afterwards.
+  const late = (p: Piece) => ({ ...(has.has('duedate') ? {} : { duedate: p.end }), ...(startField && !has.has(startField) ? { [startField]: p.start } : {}) });
+  await few(wanted.filter((p) => Object.keys(late(p)).length), async (p) => {
+    const edit = (body: unknown) => ask(caller, 'user', 'PUT', path`/rest/api/3/issue/${keys[p.part]!}`, body);
+    try { await edit({ fields: late(p) }); } catch (error) {
+      if (!(error instanceof JiraRefused) || error.status !== 400) throw error;
+      await edit({ fields: {}, properties: [{ key: MARK, value: { ...p.mark, end: p.end, start: p.start } }] });
+    }
+  });
+  return keys;
+}
+
+async function create(caller: Caller, project: string, type: string, has: Set<string>, startField: string | undefined, missing: Piece[]): Promise<Record<string, TaskId>> {
+  const keys: Record<string, TaskId> = {};
+  const reply = await ask(caller, 'user', 'POST', path`/rest/api/3/issue/bulk`, {
+    issueUpdates: missing.map((p) => ({
+      fields: {
+        project: { key: project }, issuetype: { id: type }, summary: p.title,
+        ...(has.has('duedate') ? { duedate: p.end } : {}), ...(startField && has.has(startField) ? { [startField]: p.start } : {}),
+        // Otherwise Jira gives them to the project lead, who would wonder why.
+        ...(has.has('assignee') ? { assignee: null } : {}),
+        ...(has.has('labels') ? { labels: [SAMPLE_LABEL] } : {}),
+      },
+      properties: [{ key: MARK, value: { ...p.mark, ...(startField ? {} : { start: p.start }) } }],
+    })),
+  });
+  const failed = new Map<number, any>((reply.errors ?? []).map((e: any) => [e.failedElementNumber, e.elementErrors]));
+  const made = [...(reply.issues ?? [])];
+  missing.forEach((p, i) => { if (!failed.has(i)) keys[p.part] = made.shift().key; });
+  const first = [...failed.values()][0];
+  if (first) throw new JiraRefused(400, first.errorMessages ?? [], first.errors ?? {});
+  return keys;
+}
+
+/** A plain task type that can be created with nothing but a title. Projects can demand more, so this looks before it tries. */
+async function taskType(caller: Caller, project: string): Promise<{ type: string; has: Set<string> }> {
+  const reply = await ask(caller, 'user', 'GET', path`/rest/api/3/issue/createmeta/${project}/issuetypes?maxResults=100`);
+  const types = (reply.issueTypes ?? reply.createMetaIssueType ?? []).filter((t: any) => !t.subtask && (t.hierarchyLevel ?? 0) === 0);
+  types.sort((a: any, b: any) => Number(isTask(b)) - Number(isTask(a)));
+  let demands = '';
+  for (const type of types.slice(0, 6)) {
+    const page = await ask(caller, 'user', 'GET', path`/rest/api/3/issue/createmeta/${project}/issuetypes/${type.id}?maxResults=200`);
+    const fields: any[] = page.fields ?? page.results ?? [];
+    const extra = fields.filter((f) => f.required && !f.hasDefaultValue && !['summary', 'project', 'issuetype', 'reporter'].includes(f.fieldId ?? f.key));
+    if (!extra.length) return { type: String(type.id), has: new Set(fields.map((f) => f.fieldId ?? f.key)) };
+    demands ||= extra.map((f) => f.name).join(', ');
+  }
+  throw stop('bad-input', demands ? `Every new task in this project needs more than a title (${demands}), so Still On can't add the sample here. Open another project and try there.` : 'Still On can\'t create tasks in this project. Open another project and try there.');
+}
+const isTask = (t: any) => /^task$/i.test(t.untranslatedName ?? t.name);
+
+/** Workflows differ, so this walks towards the wanted status one allowed step at a time. */
+async function moveTo(caller: Caller, key: TaskId, wanted: 'doing' | 'done') {
+  const goal = wanted === 'done' ? 'done' : 'indeterminate';
+  const [seen] = await fetchTasks(caller, 'user', [key]);
+  if (!seen || seen.status === wanted) return;
+  const visited = new Set<string>();
+  for (let hop = 0; hop < 5; hop++) {
+    const { transitions = [] } = await ask(caller, 'user', 'GET', path`/rest/api/3/issue/${key}/transitions?expand=transitions.fields`);
+    const open = transitions.filter((t: any) => !visited.has(t.to.id) && !Object.values(t.fields ?? {}).some((f: any) => f.required && !f.hasDefaultValue));
+    const next = open.find((t: any) => t.to.statusCategory.key === goal) ?? open.find((t: any) => t.to.statusCategory.key === 'indeterminate');
+    if (!next) return;
+    visited.add(next.to.id);
+    await ask(caller, 'user', 'POST', path`/rest/api/3/issue/${key}/transitions`, { transition: { id: next.id } });
+    if (next.to.statusCategory.key === goal) return;
+  }
+}
+
+async function makePlan(caller: Caller, state: State, sample: Sample) {
+  const { store } = caller.world;
+  const key = (part: string) => state.keys[part]!;
+  const move = (c: Change): Change => (c.kind === 'overlap' ? { ...c, task: key(c.task), before: key(c.before) } : { ...c, task: key(c.task) });
+  const options = sample.options.map((o): Option => ({ ...o, change: move(o.change), evidence: o.evidence.map((e) => ({ ...e, ...(e.tasks ? { tasks: e.tasks.map(key) } : {}) })) }));
+  const byTask = new Map<TaskId, Option[]>();
+  for (const o of options) byTask.set(o.change.task, [...(byTask.get(o.change.task) ?? []), o]);
+  await few([...byTask], ([task, list]) => writeOptions(store, task, list));
+  const { plan } = sample;
+  await writePlanRecord(store, {
+    id: state.id, title: plan.title, date: plan.goal.date, project: state.project, projectName: state.projectName, jql: null, goalTask: null,
+    own: Object.values(state.keys).sort(), elsewhere: [], needs: plan.goal.needs.map(key),
+    protects: plan.protectedGoals.map((g) => ({ ...g, needs: g.needs.map(key) })),
+    agreed: Object.fromEntries(plan.tasks.map((t) => [key(t.id), { start: t.start, end: t.end }])),
+    calendar: plan.calendar, goalTitle: plan.goal.title, ...(plan.currency ? { currency: plan.currency } : {}), timeZone: state.timeZone, people: plan.people.map((p) => ({ ...p, demo: true })), sample: true, createdBy: caller.person,
+  });
+  await addTo(store, plansIn(state.project), state.id);
+  await addTo(store, plansWatching(state.project), state.id);
+}
+
+/** Removes the sample of the open project: only tasks that carry its mark, and nothing somebody else made. */
+export async function removeSample(caller: Caller): Promise<{ removed: number; left: number }> {
+  const { store, now } = caller.world;
+  const project = caller.projectKey;
+  const state = project ? await store.get<State>(stateKey(project)) : undefined;
+  if (!project || !state) return { removed: 0, left: 0 };
+  if (!(await myPermissions(caller, project, ['DELETE_ISSUES'])).has('DELETE_ISSUES')) throw stop('not-allowed', 'You need permission to delete tasks in this project to remove the sample.');
+  if (!state.removing) {
+    await store.set(stateKey(project), { ...state, removing: true });
+    await takeFrom(store, plansIn(project), state.id);
+    await takeFrom(store, plansWatching(project), state.id);
+  }
+  // Tasks from a step that died are not in the list yet, but they carry the mark.
+  const { tasks: recent } = await searchTasks(caller, 'user', `project = "${project}" AND labels = "${SAMPLE_LABEL}"`, 200);
+  const listed = await fetchTasks(caller, 'user', Object.values(state.keys));
+  const ours = [...new Map([...recent, ...listed].map((t) => [t.key, t])).values()].filter((t) => t.mark.sample === state.id);
+  const kept: Seen[] = [];
+  let removed = 0;
+  for (let i = 0; i < ours.length && now().getTime() < caller.deadline - 6000; i += 5) {
+    await few(ours.slice(i, i + 5), async (task) => {
+      try { await ask(caller, 'user', 'DELETE', path`/rest/api/3/issue/${task.key}`); removed += 1; } catch (error) {
+        if (error instanceof JiraRefused && error.status === 404) { removed += 1; return; }
+        if (error instanceof JiraRefused && error.status === 400) { kept.push(task); return; }
+        throw explain(error, 'remove the sample');
+      }
+    }, 5);
+  }
+  const left = ours.length - removed - kept.length;
+  if (left > 0) return { removed, left };
+  const rescue = await readActive(store, state.id);
+  await few(Object.values(state.keys), (task) => writeOptions(store, task, []));
+  if (rescue) await store.remove(await store.list(`rescue:${rescue}:`).then((keys) => [...keys, `rescue-head:${rescue}`]));
+  await clearActive(store, state.id);
+  await store.remove([planKey(state.id), stateKey(project)]);
+  if (kept.length) throw stop('bad-input', `The sample is gone, except ${kept.map((t) => t.key).join(', ')}: somebody added subtasks there, and Still On only deletes what it made. Delete ${kept.length === 1 ? 'it' : 'them'} in Jira if you don't need ${kept.length === 1 ? 'it' : 'them'}.`);
+  return { removed, left: 0 };
+}
