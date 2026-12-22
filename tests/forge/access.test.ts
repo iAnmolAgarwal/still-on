@@ -12,7 +12,6 @@ const secret = ({ jira }: Site) => {
   jira.links.push({ id: '71', blocker: 'KET-1', blocked: 'SEC-9' }, { id: '72', blocker: 'SEC-9', blocked: 'KET-3' });
 };
 const faster = { task: 'SEC-9', change: { kind: 'shorten' as const, task: 'SEC-9', days: 2 }, hurt: 1 as const, loses: 'Lawyers work late' };
-const now = async (l: Launch, person = 'boss') => (await ok('readPlan', l.as(person), { plan: l.plan })).rescue!;
 
 it('does not show hidden changes to somebody who repeats a finished save, and does not work for them', async () => {
   const l = await launch(secret);
@@ -52,5 +51,37 @@ describe('writing options down', () => {
     const mine = await ok('recordOption', l.as('ben'), option);
     expect(await problem('forgetOption', l.as('cara'), { task: 'FAIR-1', option: mine.id })).toMatchObject({ code: 'not-allowed' });
     await ok('recordOption', l.as('boss'), { ...option, change: { kind: 'shorten', task: 'FAIR-1', days: 1 } });
+  });
+});
+
+describe('keys and titles of hidden tasks', () => {
+  /** Cara could start packing before the merger is signed. */
+  const overlapped = async () => {
+    const l = await launch(secret);
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    for (const o of [l.options.pack, l.options.together]) await ok('forgetOption', l.as('cara'), { task: 'KET-3', option: o.id });
+    await ok('recordOption', l.as('boss'), { task: 'KET-3', change: { kind: 'overlap', task: 'KET-3', before: 'SEC-9' }, hurt: 1, loses: 'Risky' });
+    return l;
+  };
+
+  it('stay out of the options in the task panel, with and without a plan', async () => {
+    const l = await overlapped();
+    expect((await ok('readTask', l.as('boss'), { task: 'KET-3' })).recorded).toHaveLength(1);
+    expect(JSON.stringify(await ok('readTask', l.as('dan'), { task: 'KET-3' }))).not.toMatch(SECRET);
+    for (const key of [...l.store.data.keys()].filter((k) => /^(plans|watching):/.test(k))) l.store.data.delete(key);
+    expect((await ok('readTask', l.as('boss'), { task: 'KET-3' })).recorded).toHaveLength(1);
+    expect(JSON.stringify(await ok('readTask', l.as('dan'), { task: 'KET-3' }))).not.toMatch(SECRET);
+  });
+
+  it('stay out of the preview, as the other end of a link and in what changed', async () => {
+    const l = await overlapped();
+    const rescue = await allAgree(l, await asking(l, { task: 'KET-1', days: 2 }));
+    const full = await ok('preview', l.as('boss'), { rescue: rescue.id });
+    expect(JSON.stringify(full)).toMatch(/"from":"SEC-9"/);
+    expect(JSON.stringify(await ok('preview', l.as('dan'), { rescue: rescue.id }))).not.toMatch(SECRET);
+    l.jira.links = l.jira.links.filter((x) => !(x.blocker === 'KET-2' && x.blocked === 'KET-3'));
+    const { conflicts } = await ok('preview', l.as('dan'), { rescue: rescue.id });
+    expect(conflicts).toContainEqual({ task: 'KET-3', field: 'link', expected: 'KET-2', now: null });
+    expect(JSON.stringify(conflicts)).not.toMatch(SECRET);
   });
 });

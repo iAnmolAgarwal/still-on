@@ -372,10 +372,14 @@ function compare(record: RescueRecord, view: View, plan: Plan) {
 
 const preview: Handler<'preview'> = async (caller, asked) => {
   const { record, view } = await openRescue(caller, asked.rescue, undefined);
-  const shown = <T extends { task: TaskId }>(list: T[]) => list.filter((x) => view.visible.has(x.task));
+  const sees = (task: TaskId | null) => !!task && view.visible.has(task);
+  // A link has two ends, and either one can be somewhere this person can't look.
+  const shown = (list: TaskEdit[]) => list.filter((e) => sees(e.task) && (e.field !== 'link' || sees(e.from ?? e.to)));
+  const ends = (keys: string | null) => keys?.split(' ').filter(sees).join(' ') || null;
+  const moved = (list: Conflict[]) => list.filter((c) => sees(c.task)).map((c) => (c.field === 'link' ? { ...c, expected: ends(c.expected), now: ends(c.now) } : c)).filter((c) => c.field !== 'link' || c.expected !== c.now);
   if (record.stage === 'saved') return { edits: shown(record.edits), conflicts: [] };
   const { edits, conflicts } = compare(record, view, toPlan(view));
-  return { edits: shown(edits), conflicts: shown(conflicts) };
+  return { edits: shown(edits), conflicts: moved(conflicts) };
 };
 
 const save: Handler<'save'> = async (caller, asked) => {
@@ -562,7 +566,11 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
   const key = textIn(asked.task ?? caller.issueKey, 'the task', 40);
   const [seen] = await fetchTasks(caller, 'user', [key]);
   if (!seen) throw stop('not-found', `Jira can't find ${key}, or you can't see it.`);
-  const recorded = await readOptions(caller.world.store, [seen.key]);
+  const stored = await readOptions(caller.world.store, [seen.key]);
+  // An option can be about a second task, which this person may not be allowed to see.
+  const others = [...new Set(stored.flatMap((o) => tasksIn(o.change)))].filter((k) => k !== seen.key);
+  const visible = new Set([seen.key, ...(await fetchTasks(caller, 'user', others)).map((t) => t.key)]);
+  const recorded = stored.filter((o) => tasksIn(o.change).every((k) => visible.has(k)));
   const nothing = { plan: null, recorded, suggested: [], question: null };
   for (const candidate of await plansOf(caller, seen.projectKey, seen.key)) {
     const view = await openPlan(caller, candidate.id);
