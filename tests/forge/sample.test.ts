@@ -326,6 +326,25 @@ describe('the sample launch', () => {
       expect(named('Print the boxes').assignee).toBeNull();
     });
 
+    it('leaves finished work that proves nothing, and a task under way that has not begun, in somebody\'s own plan', async () => {
+      for (const steps of [['todo', 'doing', 'done'], ['todo', 'done']] as ('todo' | 'doing' | 'done')[][]) {
+        const s = empty({ steps });
+        s.jira.projects.get('KET')!.cant.set('boss', new Set(['DELETE_ISSUES']));
+        await add(s);
+        await removed(s);
+        s.jira.person('ben', 'Ben');
+        // Ben has taken on one that is like four finished ones.
+        [...s.jira.issues.values()].find((i) => i.summary === 'Write the shop page')!.assignee = 'ben';
+        const { id: plan } = await ok('createPlan', s.as('boss'), { title: 'My own launch', date: '2027-01-29' });
+        const read = await ok('readPlan', s.as('boss'), { plan });
+        // Those tasks went from start to finish within seconds. Nobody took "1 working day" for them.
+        expect(read.options.flatMap((o) => o.evidence.map((e) => e.text)).filter((t) => /same kind of work/.test(t))).toEqual([]);
+        // What Jira says, because this is a real plan.
+        const artwork = [...s.jira.issues.values()].find((i) => i.summary === 'Box artwork')!;
+        expect(read.plan.tasks.find((t) => t.id === artwork.key)!.status).toBe(artwork.status);
+      }
+    });
+
     it('frees the page when it is removed halfway through adding', async () => {
       const s = keeping();
       s.jira.fail((r) => r.path.endsWith('/issueLink'), { status: 503 }, 99);

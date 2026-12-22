@@ -13,7 +13,8 @@ export async function readHistory(caller: Caller, view: View): Promise<Finished[
     return [...view.tasks.values()].filter((t) => t.status === 'done' && t.mark.took).map((t) => ({ id: t.key, title: t.title, owner: t.owner, kinds: t.kinds, days: t.mark.took! }));
   }
   const jql = `project = "${view.record.project}" AND statusCategory = Done AND resolutiondate >= -365d ORDER BY resolutiondate DESC`;
-  const { tasks } = await searchTasks(caller, 'user', jql, MOST_HISTORY);
+  // What is left of a removed sample went from start to finish within seconds, so it says nothing about real work.
+  const tasks = (await searchTasks(caller, 'user', jql, MOST_HISTORY)).tasks.filter((t) => !t.mark.sample);
   if (!tasks.length) return [];
   const [changes, statuses] = await Promise.all([statusChanges(caller, tasks), ask(caller, 'user', 'GET', path`/rest/api/3/status`) as Promise<any[]>]);
   const running = new Set(statuses.filter((s) => s.statusCategory?.key === 'indeterminate').map((s) => String(s.id)));
