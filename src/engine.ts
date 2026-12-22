@@ -8,6 +8,12 @@ export const solve = (plan: Plan, slips: Slip[], options: Option[], answers: Ans
 /** By how many working days the date is missed if nobody changes anything. Much cheaper than looking for repairs. */
 export const daysMissed = (plan: Plan, slips: Slip[]): number => scheduleFor(plan, slips.filter((s) => s.days !== 0)).daysLate;
 
+/** Whether the date holds, and every other date the plan protects as well. */
+export function allDatesHold(plan: Plan, slips: Slip[]): boolean {
+  const { daysLate, alsoLate } = scheduleFor(plan, slips.filter((s) => s.days !== 0));
+  return daysLate === 0 && !alsoLate.length;
+}
+
 const nextDay = (day: Day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 /** Working days after `from`, up to and including `to`. */
 export const workdays = (calendar: Calendar, from: Day, to: Day) => (to <= from ? 0 : workingDaysBetween(calendar, nextDay(from), to));

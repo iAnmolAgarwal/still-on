@@ -34,7 +34,7 @@ If the question has nothing to do with a date, a delay or an answer, use none of
 
 ## From a delay to people who were asked
 
-1. **Check.** Pass the task in the person's words and the number of working days. "Four days" is 4 and "a week" is 5. Leave out the project if nobody named one. If the date holds, say so and stop.
+1. **Check.** Pass the task in the person's words and the number of working days. "Four days" is 4 and "a week" is 5. Leave out the project if nobody named one. If the date holds, say so and stop, unless the reply has `otherDatesThisBreaks`. Then name those dates too.
 2. **List.** If the date is missed, list the ways. For each one say what changes, what is given up, what it costs and who would be asked. Then let the person choose.
 3. **Start.** Only when the person has picked one of the ways you showed and has said to go ahead. Pass that way's `repair` and `proposal` with `personConfirmed: true`. "Ask everyone now" before they have seen the ways is not a choice, so show the ways first.
 4. **Read.** Later, read the answers. After a no, Still On has already calculated a new plan, so say what changed and who is asked now.

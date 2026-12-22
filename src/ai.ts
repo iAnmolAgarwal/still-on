@@ -4,9 +4,9 @@
  * in fields of its own, next to a reminder that it is data.
  */
 import type { AgentApi, Api, Problem, Rescue } from '../core/api';
-import type { Answer, Change, Option, PersonId, Plan, Repair, RepairResult, RepairStyle } from '../core/types';
+import type { Answer, Change, LateGoal, Option, PersonId, Plan, Repair, RepairResult, RepairStyle } from '../core/types';
 import { handle } from './calls';
-import { agreement, daysMissed } from './engine';
+import { agreement, allDatesHold } from './engine';
 import type { Caller } from './ports';
 import { proposalOf } from './proposal';
 import { everyOption } from './rescue';
@@ -182,14 +182,20 @@ async function today(caller: Caller, { plan: id, ready: { plan, noticed } }: Fou
 const LATER = 'If something will be late, ask which task and by how many working days.';
 
 const FAR = 60;
-/** How late this task alone can get before the date breaks. The days between the finish and the date would say something else. */
+/** How late this task alone can get before this date or another one breaks. The days between the finish and the date would say something else. */
 function roomFor(c: Late): number | null {
   const { plan, noticed, incomplete } = c.ready;
   if (incomplete) return null;
-  const holds = (days: number) => daysMissed(plan, [{ task: c.task, days }, ...noticed.filter((s) => s.task !== c.task)]) === 0;
+  const holds = (days: number) => allDatesHold(plan, [{ task: c.task, days }, ...noticed.filter((s) => s.task !== c.task)]);
   let [good, bad] = [c.days, FAR + 1];
   while (bad - good > 1) { const middle = Math.floor((good + bad) / 2); if (holds(middle)) good = middle; else bad = middle; }
   return good;
+}
+
+/** Other dates the plan looks after, such as a trade show a week later, that this delay makes late. Never left out, or "your date holds" would sound like all is well. */
+function otherDates(plan: Plan, late: LateGoal[] | undefined) {
+  const broken = (late ?? []).flatMap((l) => { const goal = plan.protectedGoals.find((g) => g.id === l.goal); return goal ? [`"${clean(goal.title, 80)}" on ${goal.date}: ${daysText(l.daysLate)} late`] : []; });
+  return broken.length ? { otherDatesThisBreaks: broken } : {};
 }
 
 /** Is the date still safe? */
@@ -211,13 +217,15 @@ export async function checkSlip(who: Caller, asked: any): Promise<Said> {
   const { result } = c.reply;
   const base = { ok: true as const, ...head(c), ...delay(c) };
   if (result.kind === 'on-track') {
+    const others = otherDates(c.ready.plan, result.alsoLate);
+    if (others.otherDatesThisBreaks) return { ...base, dateHolds: true, finishes: result.finish, ...others, next: 'Tell the person both: your date still holds, but this delay makes the dates in otherDatesThisBreaks late. Still On only looks for ways to keep the date of this plan, so do not say that all is well, and suggest talking to whoever is responsible for the other date.' };
     const room = roomFor(c);
-    return { ...base, dateHolds: true, finishes: result.finish, ...(room === null ? {} : { thisTaskCanBeLateBy: room >= FAR ? `${FAR} working days or more` : daysText(room) }), next: 'Tell the person: your date still holds, and you do not have to change anything. thisTaskCanBeLateBy says how late this task alone can get, delay included, before the date breaks.' };
+    return { ...base, dateHolds: true, finishes: result.finish, ...(room === null ? {} : { thisTaskCanBeLateBy: room >= FAR ? `${FAR} working days or more` : daysText(room) }), next: 'Tell the person: your date still holds, and you do not have to change anything. thisTaskCanBeLateBy says how late this task alone can get, delay included, before this date or another one in the plan breaks.' };
   }
   const open = await underWay(caller, c);
   if (open) return { ...base, dateHolds: false, finishesWithoutChanges: result.without.finish, workingDaysMissedBy: result.without.daysLate, ...open };
   return {
-    ...base, dateHolds: false, finishesWithoutChanges: result.without.finish, workingDaysMissedBy: result.without.daysLate,
+    ...base, dateHolds: false, finishesWithoutChanges: result.without.finish, workingDaysMissedBy: result.without.daysLate, ...otherDates(c.ready.plan, result.without.alsoLate),
     canStillBeSaved: result.kind === 'plans',
     next: result.kind === 'plans' ? `Tell the person how many working days they need to win back. Then call ${TOOL.list} with the same projectKey, plan, workingDaysLate, and taskKey as task, or offer to.` : `With what people have offered, no combination of changes makes the date. The earliest the person can finish is ${result.earliest}. Use ${TOOL.list} to see which question could change that.`,
   };
@@ -250,13 +258,13 @@ export async function listRepairs(who: Caller, asked: any): Promise<Said> {
   if (isSaid(c)) return c;
   const { result, options, displaced } = c.reply;
   const base = { ok: true as const, ...head(c), ...delay(c) };
-  if (result.kind === 'on-track') return { ...base, repairs: [], next: 'The date still holds, so no repair is needed.' };
+  if (result.kind === 'on-track') { const others = otherDates(c.ready.plan, result.alsoLate); return { ...base, dateHolds: true, ...others, repairs: [], next: others.otherDatesThisBreaks ? 'The date of this plan still holds, so there is nothing to repair for it. Say that the dates in otherDatesThisBreaks would be late, and suggest talking to whoever is responsible for them.' : 'The date still holds, so no repair is needed.' }; }
   if (result.kind === 'impossible') return { ...base, repairs: [], earliestPossibleDate: result.earliest, questionsThatCouldHelp: helpful(result, c.names), combinationsChecked: result.proof.checked, next: 'Say honestly that the date cannot be made with what is known, give the earliest date, and suggest asking the listed people. Do not invent other options.' };
   const slip = { task: c.task, days: c.days };
   return {
     ...base,
     withoutChanges: `If nothing changes, you finish on ${result.without.finish}, ${daysText(result.without.daysLate)} late.`,
-    repairs: result.repairs.map((r) => ({ ...describe(r, result.repairs, options, c.names, c.ready.plan.currency), proposal: proposalOf(c.plan, slip, r, options), ...(displaced?.some((d) => d.repair === r.id) ? { movesOtherWork: displaced.filter((d) => d.repair === r.id).map((d) => `${c.names.task(d.task)} in ${clean(d.project, 60)} would end ${d.to.end} instead of ${d.from.end}`) } : {}) })),
+    repairs: result.repairs.map((r) => ({ ...describe(r, result.repairs, options, c.names, c.ready.plan.currency), ...otherDates(c.ready.plan, r.alsoLate), proposal: proposalOf(c.plan, slip, r, options), ...(displaced?.some((d) => d.repair === r.id) ? { movesOtherWork: displaced.filter((d) => d.repair === r.id).map((d) => `${c.names.task(d.task)} in ${clean(d.project, 60)} would end ${d.to.end} instead of ${d.from.end}`) } : {}) })),
     combinationsChecked: result.proof.checked,
     next: `Show the repairs with what each one costs and who would be asked, and let the person choose one. These are up to three plans picked to compare: the least painful one, the one that asks the fewest people, and one that skips nothing. Other plans may work too, so do not say these are all. Least painful is about what people give up, not about money. To see what would happen if somebody said no, call ${TOOL.whatIf}. Only after the person has clearly chosen, call ${TOOL.start} with the repair and proposal values of that one, and the same projectKey, plan, workingDaysLate, and taskKey as task. Nobody has been asked yet.`,
   };

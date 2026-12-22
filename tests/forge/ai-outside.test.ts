@@ -80,6 +80,15 @@ describe('An agent outside Jira', () => {
     expect(await ai.checkSlip(outside(l), { task: 'KET-5', workingDaysLate: 4 })).toMatchObject({ dateHolds: false });
   });
 
+  it('hears about another date that the delay breaks, also when this one holds', async () => {
+    const l = await sample();
+    const stand = { plan: l.plan, task: 'build the fair stand' };
+    const fine: any = await ai.checkSlip(outside(l), { ...stand, workingDaysLate: 1 });
+    const most = Number.parseInt(fine.thisTaskCanBeLateBy, 10);
+    expect(await ai.checkSlip(outside(l), { ...stand, workingDaysLate: most })).not.toHaveProperty('otherDatesThisBreaks');
+    for (const ask of [ai.checkSlip, ai.listRepairs]) expect(await ask(outside(l), { ...stand, workingDaysLate: most + 1 })).toMatchObject({ dateHolds: true, otherDatesThisBreaks: [expect.stringMatching(/^"Kitchen fair" on 2027-\d\d-\d\d: 1 working day late$/)], next: expect.stringContaining('otherDatesThisBreaks') });
+  });
+
   it('gets the addresses to click, and names in words where Jira gives none', async () => {
     const l = await launch();
     const rescue = await asking(l);
