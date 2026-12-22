@@ -2,6 +2,8 @@
 
 **When a Jira task slips, Still On asks who can save the date.**
 
+[Watch the film on YouTube](https://youtu.be/ii4ve230ZiE) (2:51). Its Jira screens are from a real Jira site.
+
 You promised a date. Then one task runs late, and somebody asks: "Is it still on?" Still On is a Jira app for that moment. It shows up to three ways to still make your date, with what each one costs and what people would give up. You pick one, and Still On asks only the people it affects, on their own Jira tasks. They can say yes, no, or "yes, if…". After a no, it keeps the other answers and looks for another way. Your dates in Jira change only after everyone in the plan has agreed and you press Save.
 
 Built on Atlassian Forge for [Codegeist 2026](https://codegeist2026.devpost.com). It runs on Atlassian, with no server of its own and no external addresses.
