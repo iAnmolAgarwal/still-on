@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as ai from '../../src/ai';
-import { allAgree, launch, ok, problem } from './launch';
+import { allAgree, asking, launch, ok, problem, say } from './launch';
 
 const slip = { task: 'print brochures', workingDaysLate: 2 };
 const bot = (l: Awaited<ReturnType<typeof launch>>, person = 'boss', project: string | null = 'KET') => l.as(person, project, 'ai');
@@ -71,6 +71,44 @@ describe('Rovo and outside AI agents', () => {
     const agreed = await allAgree({ ...l, as: () => l.as('boss') }, rescue);
     expect(agreed.stage).toBe('agreed');
     for (const reply of [await ai.listRepairs(bot(l), asked), await ai.checkSlip(bot(l), asked), await ai.readRescue(bot(l), { plan })] as any[]) expect(reply.next).toMatch(/agreed plan is waiting.*[Ss]ave it to Jira.*drop it/);
+  });
+
+  it('get every answer as a sentence they can repeat, also a yes with a condition', async () => {
+    const l = await launch();
+    let plan = '';
+    const boss = () => l.as('boss');
+    for (let made = 0, total = 1; made < total;) ({ plan, made, total } = await ok('addSample', boss(), { projectKey: 'KET' }));
+    const { plan: read, options } = await ok('readPlan', boss(), { plan });
+    const slip = { task: read.tasks.find((t) => t.title === 'Print the boxes')!.id, days: 4 };
+    const { result } = await ok('tryslip', boss(), { plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    let { rescue } = await ok('startRescue', boss(), { plan, slip, repair: result.repairs[0]!.id });
+    const by = (id: string) => rescue.options.find((o) => o.id === id)!;
+    const training = options.find((o) => o.change.kind === 'later')!;
+    const answer = async (id: string, person: string, said: object) => { rescue = (await ok('answer', boss(), { rescue: rescue.id, version: rescue.version, answer: { option: id, person, at: '', ...said } as never })).rescue; };
+    const answers = async () => ((await ai.readRescue(bot(l), { plan })) as any).answers as string[];
+    const key = (title: string) => `${read.tasks.find((t) => t.title === title)!.id} "${title}"`;
+
+    await answer('express-van', by('express-van').ask[0]!, { verdict: 'yes' });
+    expect(await answers()).toEqual([`Jonas said yes to doing ${key('Deliver to shops')} in 2 working days less.`]);
+    const art = by('artwork-sooner');
+    await answer(art.id, art.ask[0]!, { verdict: 'counter', offer: { change: art.change, hurt: art.hurt, loses: art.loses, onlyWith: [training.id] } });
+    expect((await answers())[1]).toBe(`Priya said yes to doing ${key('Box artwork')} in 1 working day less, if Mei agrees to moving ${key("Priya's training")} to a later day. Mei hasn't answered yet.`);
+    await answer(training.id, training.ask[0]!, { verdict: 'no', reason: 'The room is booked' });
+    expect((await answers()).slice(1)).toEqual([
+      `Priya said yes to doing ${key('Box artwork')} in 1 working day less, if Mei agrees to moving ${key("Priya's training")} to a later day. Mei said no, so Priya's change is no longer part of the plan.`,
+      `Mei said no to moving ${key("Priya's training")} to a later day. The reason: "The room is booked"`,
+    ]);
+  });
+
+  it('get an offer of something else as an offer, and hear when the other person has said yes', async () => {
+    const l = await launch();
+    const first = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'counter', offer: { change: { kind: 'shorten', task: 'KET-2', days: 1 }, hurt: 1, loses: '', onlyWith: [l.options.pack.id] } });
+    const answers = async () => ((await ai.readRescue(bot(l), {})) as any).answers as string[];
+    expect(await answers()).toEqual(['Ben offered doing KET-2 "Print brochures" in 1 working day less, instead of doing KET-2 "Print brochures" in 2 working days less, if Cara agrees to doing KET-3 "Pack the boxes" in 1 working day less. Cara hasn\'t answered yet.']);
+    await say(l, first.rescue, 'cara', l.options.pack.id, { verdict: 'yes' });
+    expect((await answers())[0]).toMatch(/Cara said yes\.$/);
+    expect((await answers())[1]).toBe('Cara said yes to doing KET-3 "Pack the boxes" in 1 working day less.');
   });
 
   it('ask nobody before a person has said so', async () => {
