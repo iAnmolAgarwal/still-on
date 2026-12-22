@@ -61,7 +61,7 @@ export function optionIn(value: unknown, plan: Plan, writer: string): Omit<Optio
   const change = changeIn(value.change, plan);
   if (![1, 2, 3, 4, 5].includes(value.hurt as number)) throw bad('Say how much it hurts, from 1 (barely) to 5 (badly).');
   if (value.money !== undefined && (typeof value.money !== 'number' || !Number.isFinite(value.money) || value.money < 0)) throw bad('The cost has to be a number.');
-  return { change, ask: whoToAsk(change, plan, writer), hurt: value.hurt as Option['hurt'], loses: clean(value.loses), ...(value.money === undefined ? {} : { money: value.money as number }), evidence: [] };
+  return { change, ask: whoToAsk(change, plan, writer), hurt: value.hurt as Option['hurt'], loses: clean(value.loses), ...(value.money === undefined ? {} : { money: value.money as number }), ...(clean(value.how) ? { how: clean(value.how) } : {}), evidence: [] };
 }
 
 /**

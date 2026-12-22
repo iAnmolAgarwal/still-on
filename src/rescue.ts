@@ -5,7 +5,7 @@ import type { Fact, RescueRecord, TaskEdit } from './records';
 import { factsOf, notice, type View } from './plan';
 import { agreement, solve } from './engine';
 import { tasksIn } from './hide';
-import { changeText, clean, daysText, namesFrom, type Names } from './words';
+import { changeText, clean, daysText, namesFrom, optionText, type Names } from './words';
 
 /** The slip people are looking at, plus everything else that is late, so no lateness is left out of the sum. */
 export function allSlips(view: View, slip: Slip): Slip[] {
@@ -73,7 +73,7 @@ export function recalculate(record: RescueRecord, view: View, plan: Plan, at: st
   else if (!chosen) log.push({ at, who: 'plan-b', text: `No plan makes the date any more. The earliest date possible is ${result.kind === 'impossible' ? result.earliest : 'unknown'}.` });
   else if (!same) {
     const about = everyOption(record).filter((o) => chosen.options.includes(o.id));
-    log.push({ at, who: 'plan-b', tasks: about.flatMap((o) => tasksIn(o.change)), text: `The best plan is now: ${about.map((o) => changeText(o.change, names)).join('; ')}.` });
+    log.push({ at, who: 'plan-b', tasks: about.flatMap((o) => tasksIn(o.change)), text: `The best plan is now: ${about.map((o) => optionText(o, names)).join('; ')}.` });
   }
   if (stage === 'agreed' && record.stage !== 'agreed') log.push({ at, who: 'plan-b', text: 'Everybody has agreed. Nothing in Jira changes until somebody saves.' });
   return { record: { ...record, chosen, stage, log }, result };
@@ -116,7 +116,7 @@ export function editsFor(record: RescueRecord, view: View, plan: Plan): TaskEdit
 export function agreements(record: RescueRecord, names: Names, task?: TaskId): string[] {
   return everyOption(record).filter((o) => record.chosen?.options.includes(o.id) && (!task || tasksIn(o.change).includes(task))).flatMap((o) =>
     record.answers.filter((a) => (a.verdict === 'yes' && a.option === o.id) || (a.verdict === 'counter' && a.offer.id === o.id))
-      .map((a) => `${names.person(a.person)} agreed on ${a.at.slice(0, 10)}: ${changeText(o.change, names)}${a.verdict === 'counter' ? ' (their own offer)' : ''}`));
+      .map((a) => `${names.person(a.person)} agreed on ${a.at.slice(0, 10)}: ${optionText(o, names)}${a.verdict === 'counter' ? ' (their own offer)' : ''}`));
 }
 
 export function displacedBy(repair: Repair, plan: Plan): Displaced[] {

@@ -1,5 +1,6 @@
 import type { Rescue } from '../core/api';
 import type { Calendar, Day, Goal, Option, Person, PersonId, TaskId } from '../core/types';
+import type { Seen } from './jira';
 import type { Store } from './ports';
 
 /** What Still On remembers about a plan. Dates, owners and links stay in Jira and are read fresh every time. */
@@ -10,8 +11,10 @@ export interface PlanRecord {
   /** Key of the Jira project the plan lives in. Seeing this project is what lets a person open the plan. */
   project: string;
   projectName: string;
-  /** Finds the plan's own tasks. Null for the sample, whose tasks are listed. */
+  /** Finds the plan's own tasks. Null when they are listed, as in the sample or when somebody ticked them. */
   jql: string | null;
+  /** Tasks somebody ticked as needed for the date. Kept as a list, because a search for keys fails as soon as one is deleted. */
+  picked?: TaskId[];
   goalTask: TaskId | null;
   /** Tasks of this plan, as last seen by somebody who opened it. */
   own: TaskId[];
@@ -23,10 +26,16 @@ export interface PlanRecord {
   /** Dates as last agreed. A task whose end is later than this in Jira has slipped. */
   agreed: Record<TaskId, { start: Day; end: Day }>;
   calendar: Calendar;
+  /** Changes of ours that a failed save left in Jira. Reading the plan looks past them, so nobody is blamed for them. */
+  owed?: TaskEdit[];
   /** 'Today' means the same day for everybody who looks at the plan. */
   timeZone: string;
   /** Made-up people. Real ones come from Jira. */
   people: Person[];
+  /** What the date is for, when that differs from the plan's own name. */
+  goalTitle?: string;
+  /** Only when somebody said what the money in this plan is in. */
+  currency?: string;
   sample: boolean;
   createdBy: PersonId;
 }
@@ -36,16 +45,28 @@ export interface Fact { start: Day | null; end: Day | null; owner: PersonId | nu
 
 export interface TaskEdit { task: TaskId; field: 'start' | 'end' | 'owner' | 'skip' | 'link'; from: string | null; to: string | null }
 
+/** What Jira holds now for the thing this edit is about. */
+export function valueNow(task: Seen | undefined, edit: TaskEdit): string | null | undefined {
+  if (!task) return undefined;
+  switch (edit.field) {
+    case 'start': return task.start;
+    case 'end': return task.end;
+    case 'owner': return task.owner;
+    case 'skip': return task.skipped ? 'skipped' : null;
+    case 'link': { const blocker = edit.from ?? edit.to!; return task.blockers.some((b) => b.key === blocker) ? blocker : null; }
+  }
+}
+
 export interface RescueRecord extends Omit<Rescue, 'log'> {
   /** `tasks` says what an entry is about, so it can be kept from people who may not see those tasks. */
   log: { at: string; who: PersonId | 'plan-b'; text: string; tasks?: TaskId[] }[];
   facts: Record<TaskId, Fact>;
   /** Options whose question is already on the task. */
   asked: string[];
+  /** When people were last asked or reminded. */
+  nudgedAt?: number;
   /** Written by a save. What undo puts back. */
   edits: TaskEdit[];
-  /** Left behind by a save that failed and could not be fully put back. */
-  owed: TaskEdit[];
   /** Tasks that already have the comment about the save. */
   told: TaskId[];
   /**

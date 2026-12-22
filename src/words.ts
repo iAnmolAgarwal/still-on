@@ -32,6 +32,9 @@ export function changeText(change: Change, names: Names): string {
   }
 }
 
+/** The change with the owner's own words for how it would be done. */
+export const optionText = (option: Option, names: Names) => (option.how ? `${changeText(option.change, names)} ("${clean(option.how)}")` : changeText(option.change, names));
+
 /** The same change as a question to the people who would carry it. */
 export function questionText(option: Option, names: Names): string {
   const { change } = option;
@@ -43,7 +46,7 @@ export function questionText(option: Option, names: Names): string {
     overlap: () => `Could ${task} start while ${names.task((change as { before: string }).before)} is still running?`,
     later: () => `Could ${task} wait ${daysText((change as { days: number }).days)}?`,
   }[change.kind]();
-  return option.loses ? `${question} What it costs: ${clean(option.loses)}` : question;
+  return [question, option.how && `How: ${clean(option.how)}.`, option.loses && `What it costs: ${clean(option.loses)}`].filter(Boolean).join(' ').replace(/([.!?])\./g, '$1');
 }
 
 const FIELD = { start: 'Start date', end: 'Due date', owner: 'Assignee', skip: 'Skipped', link: 'Waits for' } as const;

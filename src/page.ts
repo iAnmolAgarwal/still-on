@@ -6,7 +6,7 @@ import { path, type Caller } from './ports';
 import type { RescueRecord } from './records';
 import { agreements, everyOption, slipText } from './rescue';
 import { JiraRefused } from './trouble';
-import { changeText, clean, editText, escapeHtml, type Names } from './words';
+import { changeText, clean, editText, escapeHtml, optionText, type Names } from './words';
 
 const list = (lines: string[]) => (lines.length ? `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : '<p>None.</p>');
 
@@ -17,7 +17,7 @@ export function pageBody(record: RescueRecord, plan: Plan, names: Names): string
   return [
     `<p>${escapeHtml(`${slipText(record.slip, names)}. The date to keep was ${plan.goal.date}.`)}</p>`,
     '<h2>What was agreed, and by whom</h2>', list(agreements(record, names)),
-    '<h2>What it costs</h2>', list(chosen.map((o) => `${changeText(o.change, names)}: ${clean(o.loses) || 'nothing written down'}${o.money === undefined ? '' : ` (${o.money})`}`)),
+    '<h2>What it costs</h2>', list(chosen.map((o) => `${optionText(o, names)}: ${clean(o.loses) || 'nothing written down'}${o.money === undefined ? '' : ` (${[o.money, plan.currency].filter((x) => x !== undefined).join(' ')})`}`)),
     '<h2>What was turned down</h2>', list(refused),
     '<h2>What changed in Jira</h2>', list(record.edits.map((e) => `${names.task(e.task)}: ${editText(e, names)}`)),
     '<h2>How it went</h2>', list(record.log.map((l) => `${l.at.slice(0, 16).replace('T', ' ')} UTC, ${l.who === 'plan-b' ? 'Still On' : names.person(l.who)}: ${clean(l.text, 400)}`)),

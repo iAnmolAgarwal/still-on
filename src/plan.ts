@@ -2,7 +2,7 @@ import type { Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } from '../c
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import type { Caller } from './ports';
-import { addTo, plansWatching, readPlanRecord, writePlanRecord, type Fact, type PlanRecord } from './records';
+import { addTo, plansWatching, readPlanRecord, valueNow, writePlanRecord, type Fact, type PlanRecord, type TaskEdit } from './records';
 import { stop } from './trouble';
 
 export const MOST_TASKS = 500;
@@ -79,18 +79,37 @@ export async function look(caller: Caller, record: PlanRecord): Promise<View> {
 
   // Jira leaves links to hidden tasks out of the person's copy, so the app's copy counts where there are both.
   const tasks = new Map([...byPerson, ...byApp]);
+  const owed = asIfPutBack(tasks, record.owed ?? []);
   const view: View = {
     record, tasks, today, may,
     visible: new Set(byPerson.keys()),
     incomplete: [...tasks.keys()].some((k) => !byPerson.has(k)),
     inside: may.has('BROWSE_PROJECTS'),
   };
-  await remember(caller, view, [...own].filter((k) => tasks.has(k)), [...elsewhere].filter((k) => tasks.has(k) && !own.has(k) && tasks.get(k)!.status !== 'done'));
+  await remember(caller, view, [...own].filter((k) => tasks.has(k)), [...elsewhere].filter((k) => tasks.has(k) && !own.has(k) && tasks.get(k)!.status !== 'done'), owed);
   return view;
 }
 
+/**
+ * A failed save can leave a change of ours behind. Where Jira still holds exactly that value, the task is read
+ * as it was before. A value somebody else wrote since is theirs, so it is read as it is and no longer owed.
+ */
+function asIfPutBack(tasks: Map<TaskId, Seen>, owed: TaskEdit[]): TaskEdit[] {
+  const still = owed.filter((e) => valueNow(tasks.get(e.task), e) === e.to);
+  for (const { task: key, field, from, to } of still) {
+    const task = { ...tasks.get(key)! };
+    if (field === 'start') task.start = from;
+    if (field === 'end') task.end = from;
+    if (field === 'owner') task.owner = from;
+    if (field === 'skip') task.skipped = from !== null;
+    if (field === 'link') task.blockers = from ? [...task.blockers, { key: from, link: '' }] : task.blockers.filter((b) => b.key !== to);
+    tasks.set(key, task);
+  }
+  return still;
+}
+
 /** Keeps the record in step with Jira: new tasks join, finished work elsewhere leaves, earlier dates become the agreed ones. */
-async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: TaskId[]) {
+async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: TaskId[], owed: TaskEdit[]) {
   const { record } = view;
   const agreed: PlanRecord['agreed'] = {};
   for (const key of [...own, ...elsewhere]) {
@@ -99,8 +118,8 @@ async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: Ta
     const before = record.agreed[key];
     agreed[key] = before && before.end < dates.end ? before : dates;
   }
-  const next = { ...record, own: own.sort(), elsewhere: elsewhere.sort(), agreed };
-  if (JSON.stringify([next.own, next.elsewhere, sorted(next.agreed)]) === JSON.stringify([record.own, record.elsewhere, sorted(record.agreed)])) return;
+  const next = { ...record, own: own.sort(), elsewhere: elsewhere.sort(), agreed, owed };
+  if (JSON.stringify([next.own, next.elsewhere, sorted(next.agreed), owed]) === JSON.stringify([record.own, record.elsewhere, sorted(record.agreed), record.owed ?? []])) return;
   const projects = new Set([...own, ...elsewhere].map((k) => view.tasks.get(k)!.projectKey));
   await writePlanRecord(caller.world.store, next);
   for (const project of projects) await addTo(caller.world.store, plansWatching(project), record.id);
@@ -138,7 +157,8 @@ function plannedDates(view: View, task: Seen) {
 export function planAndNotes(view: View): { plan: Plan; notes: PlanNote[] } {
   const { record } = view;
   const own = new Set(record.own);
-  const seen = [...view.tasks.values()].filter((t) => !t.skipped).sort((a, b) => (a.start ?? a.end ?? '').localeCompare(b.start ?? b.end ?? '') || a.key.localeCompare(b.key));
+  // Finished sample work is there to compare with. It was never part of this plan.
+  const seen = [...view.tasks.values()].filter((t) => !t.skipped && t.mark.took === undefined).sort((a, b) => (a.start ?? a.end ?? '').localeCompare(b.start ?? b.end ?? '') || a.key.localeCompare(b.key));
   const skipped = new Set([...view.tasks.values()].filter((t) => t.skipped).map((t) => t.key));
   const tasks = seen.map((t) => {
     const pushed = plannedDates(view, t);
@@ -150,12 +170,15 @@ export function planAndNotes(view: View): { plan: Plan; notes: PlanNote[] } {
   });
   const dated = tasks.filter((t): t is Task => !!t.end || !!t.start);
   const has = new Set(tasks.map((t) => t.id));
+  const undone = new Set(dated.filter((t) => t.status !== 'done').map((t) => t.id));
   const needs = record.needs?.filter((k) => has.has(k))
+    ?? record.picked?.filter((k) => undone.has(k))
     ?? (record.goalTask ? [record.goalTask].filter((k) => has.has(k)) : dated.filter((t) => own.has(t.id) && t.status !== 'done' && (t.end ?? t.start) <= record.date).map((t) => t.id));
-  const goal: Goal = { id: record.id, title: record.title, date: record.date, needs, project: tasks.find((t) => own.has(t.id))?.project ?? record.projectName };
+  const goal: Goal = { id: record.id, title: record.goalTitle ?? record.title, date: record.date, needs, project: tasks.find((t) => own.has(t.id))?.project ?? record.projectName };
   const { plan, notes } = tidy({
     id: record.id, title: record.title, today: view.today, tasks, people: peopleIn(view), goal,
     protectedGoals: [...record.protects, ...otherProjects(dated, own, goal)], calendar: record.calendar,
+    ...(record.currency ? { currency: record.currency } : {}),
   });
   const hidden = [...view.tasks.keys()].filter((k) => !view.visible.has(k));
   return { plan, notes: notes.filter((n) => !hidden.some((k) => n.task === k || n.text.includes(k))) };
