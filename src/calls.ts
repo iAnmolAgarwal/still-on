@@ -530,7 +530,11 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
   // Finishing somebody else's save writes to Jira, so looking is not enough.
   if ((todo.length || !record.record?.pageUrl) && (!again || view.may.has('EDIT_ISSUES'))) {
     const told: TaskId[] = [];
-    // The save is done, so trouble with a comment may not make it look failed.
+    // At the same time as the comments. The save is done, so trouble with one may not hide the other or make it look failed.
+    const writing = record.record?.pageUrl ? null : recordPage(caller, view, record, plan, names).catch((error) => {
+      console.error('The decision page could not be written', error);
+      return { why: 'Something went wrong with Confluence, so no page was written there. Save again to try once more; nothing in Jira is written twice.' };
+    });
     const quiet = await mayNotComment(caller, todo.map((k) => view.tasks.get(k))).catch(() => todo);
     const open = todo.filter((k) => !quiet.includes(k));
     await few(open, async (task) => {
@@ -542,7 +546,7 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
         [say(`${who.length ? `${list(who)} agreed to change this task.` : 'This task moved because another part of the plan changed.'} You can see the whole plan in Still On.`)],
       )).then(() => told.push(task), () => undefined);
     });
-    const page = record.record?.pageUrl ? null : await recordPage(caller, view, record, plan, names);
+    const page = await writing;
     if (page && 'why' in page) note = page.why;
     const silent = open.filter((k) => !told.includes(k));
     const news: { text: string; tasks?: TaskId[] }[] = [

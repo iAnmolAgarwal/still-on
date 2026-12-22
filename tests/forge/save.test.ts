@@ -75,6 +75,54 @@ describe('saving', () => {
     expect(later!.log.filter((e) => e.text.includes('Confluence'))).toHaveLength(1);
   });
 
+  describe('the page and the comments', () => {
+    const withPage = async () => {
+      const a = await agreed(({ jira }) => { jira.spaces.push({ id: '56', key: 'KET' }); });
+      const caller = a.l.as('boss');
+      return { ...a, caller, http: caller.world.http };
+    };
+    const isComment = (r: { method: string; path: string }) => r.method === 'POST' && r.path.endsWith('/comment');
+
+    it('are written at the same time', async () => {
+      const { asked, caller, http } = await withPage();
+      const open = new Set<string>();
+      let together = false;
+      caller.world = { ...caller.world, http: async (r) => {
+        const name = r.product === 'confluence' ? 'page' : isComment(r) ? 'comment' : '';
+        if (!name) return http(r);
+        open.add(name);
+        await new Promise((done) => setTimeout(done, 1));
+        together ||= open.size === 2;
+        const reply = await http(r);
+        open.delete(name);
+        return reply;
+      } };
+      await ok('save', caller, asked);
+      expect(together).toBe(true);
+    });
+
+    it('do not hide each other when the page breaks in a way nobody thought of', async () => {
+      const { l, asked, caller, http } = await withPage();
+      caller.world = { ...caller.world, http: async (r) => { if (r.product === 'confluence') throw new TypeError('no such thing'); return http(r); } };
+      const reply = await ok('save', caller, asked);
+      expect(reply).toMatchObject({ rescue: { stage: 'saved' }, note: expect.stringContaining('no page was written') });
+      const comments = () => l.jira.comments('KET-1').length;
+      const n = comments();
+      expect(n).toBeGreaterThan(0);
+      // Saving again writes the page that is missing, and no comment twice.
+      expect((await ok('save', l.as('boss'), asked)).rescue.record!.pageUrl).toBeTruthy();
+      expect(comments()).toBe(n);
+    });
+
+    it('do not hide each other when Jira takes no comments', async () => {
+      const { l, asked, caller, http } = await withPage();
+      caller.world = { ...caller.world, http: async (r) => (isComment(r) ? { status: 400, body: {}, retryAfter: null } : http(r)) };
+      const { rescue } = await ok('save', caller, asked);
+      expect(rescue.record!.pageUrl).toBeTruthy();
+      expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!.log.map((e) => e.text).join()).toContain("Jira didn't take the comment on KET-1");
+    });
+  });
+
   it('refuses before the first write when a permission is missing, and names the tasks', async () => {
     const { l, asked, start } = await agreed(({ jira }) => { jira.projects.get('KET')!.cant.set('boss', new Set(['SCHEDULE_ISSUES'])); });
     const why = await problem('save', l.as('boss'), asked);
