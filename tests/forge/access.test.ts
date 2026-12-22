@@ -1,0 +1,42 @@
+/** What somebody may see and do whose access ends at one project's border. Dan can't see SEC. */
+import { expect, it } from 'vitest';
+import { handle } from '../../src/calls';
+import type { Site } from './fake';
+import { allAgree, asking, launch, ok, type Launch } from './launch';
+
+const SECRET = /SEC|merger/i;
+/** A secret merger is as late as the brochures, and has to be signed before the boxes are packed. So a repair needs both. */
+const secret = ({ jira }: Site) => {
+  jira.project('SEC', { name: 'Secret merger', hiddenFrom: new Set(['dan']) });
+  jira.task('SEC-9', { summary: 'Sign the merger', assignee: 'anna', start: '2027-01-07', due: '2027-01-12' });
+  jira.links.push({ id: '71', blocker: 'KET-1', blocked: 'SEC-9' }, { id: '72', blocker: 'SEC-9', blocked: 'KET-3' });
+};
+const faster = { task: 'SEC-9', change: { kind: 'shorten' as const, task: 'SEC-9', days: 2 }, hurt: 1 as const, loses: 'Lawyers work late' };
+const now = async (l: Launch, person = 'boss') => (await ok('readPlan', l.as(person), { plan: l.plan })).rescue!;
+
+it('does not show hidden changes to somebody who repeats a finished save, and does not work for them', async () => {
+  const l = await launch(secret);
+  await ok('readPlan', l.as('boss'), { plan: l.plan });
+  await ok('recordOption', l.as('boss'), faster);
+  const rescue = await allAgree(l, await asking(l));
+  l.jira.fail((r) => r.path.includes('KET-1/comment'), { status: 500 }, 1);
+  const { rescue: saved, edits } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+  expect(edits.some((e) => e.task === 'SEC-9')).toBe(true);
+  const writes = l.jira.writes().length;
+  for (const version of [rescue.version, saved.version]) {
+    const reply = await handle('save', l.as('dan'), { rescue: rescue.id, version });
+    expect(reply).toMatchObject({ ok: false, problem: { code: 'not-allowed' } });
+    expect(JSON.stringify(reply)).not.toMatch(SECRET);
+  }
+  expect(l.jira.writes()).toHaveLength(writes);
+});
+
+it('does not let somebody who may only look finish a save for others', async () => {
+  const l = await launch(({ jira }) => { jira.projects.get('KET')!.cant.set('dan', new Set(['EDIT_ISSUES'])); });
+  const rescue = await allAgree(l, await asking(l));
+  l.jira.fail((r) => r.path.includes('KET-1/comment'), { status: 500 }, 1);
+  const { rescue: saved } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+  const writes = l.jira.writes().length;
+  await handle('save', l.as('dan'), { rescue: rescue.id, version: saved.version });
+  expect(l.jira.writes()).toHaveLength(writes);
+});

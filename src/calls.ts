@@ -383,7 +383,10 @@ const save: Handler<'save'> = async (caller, asked) => {
   const { world } = caller;
   const at = world.now().toISOString();
   // The same save again: it is done, so only what is missing afterwards (comments, the page) is finished.
-  if (record.stage === 'saved' && (record.askedWith === asked.version || record.version === asked.version)) return finishSave(caller, view, record, true);
+  if (record.stage === 'saved' && (record.askedWith === asked.version || record.version === asked.version)) {
+    if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} This is saved already.`);
+    return finishSave(caller, view, record, true);
+  }
   if (busy) throw stop('bad-input', 'This is being saved right now. Give it a few seconds, then reload.');
   // Somebody who never got the reply about a failed save presses the same button again. Nothing changed for them.
   const retry = record.failed?.version === record.version && record.failed.askedWith === asked.version;
@@ -472,7 +475,8 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
   const todo = changed.filter((k) => !record.told.includes(k));
   let next = record;
   let note: string | undefined;
-  if (todo.length || !record.record?.pageUrl) {
+  // Finishing somebody else's save writes to Jira, so looking is not enough.
+  if ((todo.length || !record.record?.pageUrl) && (!again || view.may.has('EDIT_ISSUES'))) {
     const told: TaskId[] = [];
     await few(todo, async (task) => {
       if (again && await hasComment(caller, task, `saved:${record.id}`).catch(() => true)) { told.push(task); return; }
