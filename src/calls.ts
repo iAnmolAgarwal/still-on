@@ -401,18 +401,19 @@ const save: Handler<'save'> = async (caller, asked) => {
     if (edits.length > 200) throw stop('too-big', `This would change ${edits.length} things in Jira at once, which is more than Still On can safely put back. Make the plan's search narrower.`);
     await checkPermissions(caller, edits, view.tasks);
     // Something an earlier save left behind that this plan doesn't want any more goes back first.
-    await clearOwed(caller, view, (o) => !edits.some((e) => e.task === o.task && e.field === o.field && e.to === o.to));
+    await clearOwed(caller, view, (o) => !edits.some((e) => sameTarget(e, o)));
   }
   // From here on the plan of what is written is stored, so a save that dies can be continued by the next one.
   mine = await advance(caller, view, { ...record, edits, busy: { what: 'save', at: world.now().getTime() }, askedWith: record.busy ? record.askedWith! : asked.version });
-  const done = await writeAll(caller, edits);
+  const owed = view.record.owed ?? [];
+  const done = await writeAll(caller, edits, (e) => !!record.busy || owed.some((o) => sameTarget(o, e)));
   if (!done.ok) {
     const { busy: _, askedWith, ...rest } = mine;
     const names = namesFrom(toPlan(view));
-    const leftText = done.left.length ? ` Still On could not put everything back. Please check: ${done.left.map((e) => `${e.task} (${editText(e, names)})`).join('; ')}.` : ' Everything Still On had already changed was put back.';
-    const text = done.why.code === 'conflict' && !done.left.length ? done.why.text : `${done.why.text}${leftText}`;
+    const leftText = done.left.length ? ` Still On could not put everything back. Please check: ${done.left.map((e) => `${e.task} (${editText(e, names)})`).join('; ')}.` : done.began ? ' Everything Still On had already changed was put back.' : '';
+    const text = `${done.why.text}${leftText}`;
     // Known as ours from now on, so the next save finishes the job instead of blaming somebody for a change.
-    if (done.left.length) await writePlanRecord(world.store, { ...view.record, owed: done.left });
+    if (done.left.length || view.record.owed?.length) await writePlanRecord(world.store, { ...view.record, owed: done.left });
     const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: done.left.map((e) => e.task), text: `Saving stopped. ${text}` }] });
     throw new Stop({ ...done.why, text, ...(done.left.length ? { left: done.left as JiraEdit[] } : {}), latest: hider(view, everyOption(failed)).rescue(failed) } as Problem);
   }
@@ -426,6 +427,8 @@ const save: Handler<'save'> = async (caller, asked) => {
   });
   return finishSave(caller, view, saved);
 };
+
+const sameTarget = (a: TaskEdit, b: TaskEdit) => a.task === b.task && a.field === b.field && a.to === b.to;
 
 /** Puts leftovers of a failed save back, or stops and says which ones a person has to look at. */
 async function clearOwed(caller: Caller, view: View, which: (owed: TaskEdit) => boolean = () => true) {

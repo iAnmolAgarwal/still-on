@@ -343,6 +343,26 @@ describe('somebody edits a task while Still On is writing', () => {
     expect((await ok('undo', l.as('boss'), { rescue: now.id, version: now.version })).conflicts).toMatchObject([{ task: 'KET-2', field: 'start', now: '2027-01-08' }]);
     expect(l.jira.get('KET-1').due).toBe('2027-01-06');
   });
+
+  it('does not take back a date somebody set themselves, even if it is the one Still On wanted', async () => {
+    const { l, asked } = await agreed();
+    l.jira.before((r) => r.path.includes('permissions/check'), () => { l.jira.get('KET-1').due = '2027-01-08'; });
+    l.jira.fail(isPut('KET-2'), { status: 400, body: { errors: { x: 'A rule forbids it.' } } }, 1);
+    expect(await problem('save', l.as('boss'), asked)).toMatchObject({ code: 'conflict', conflicts: [{ task: 'KET-1', field: 'end', now: '2027-01-08' }] });
+    expect(l.jira.get('KET-1').due).toBe('2027-01-08');
+    expect(l.jira.writes().filter(isPut())).toEqual([]);
+  });
+
+  it('does not put a link back that somebody removed while another write failed', async () => {
+    const l = await launch();
+    const { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'x' });
+    const all = await allAgree(l, rescue);
+    l.jira.before(isPut(), () => { l.jira.links = l.jira.links.filter((x) => x.blocked !== 'KET-3'); });
+    l.jira.fail(isPut(), { status: 400, body: { errors: { x: 'A rule forbids it.' } } }, 9);
+    const why = await problem('save', l.as('boss'), { rescue: all.id, version: all.version });
+    expect(why.text).toContain('A rule forbids it.');
+    expect(l.jira.blockers('KET-3')).toEqual([]);
+  });
 });
 
 it('saves on the second press when the reply about the failed first one got lost', async () => {

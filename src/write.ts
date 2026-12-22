@@ -78,15 +78,15 @@ async function writeLink(caller: Caller, task: Seen, edit: TaskEdit) {
   }
 }
 
-/** All edits of one task go in one request, so a single task is never half changed. */
-async function send(caller: Caller, edits: TaskEdit[], tasks: Map<TaskId, Seen>) {
+/** All edits of one task go in one request, so a single task is never half changed. `sent` collects what was tried. */
+async function send(caller: Caller, edits: TaskEdit[], tasks: Map<TaskId, Seen>, sent = new Set<TaskEdit>()) {
   const byTask = new Map<TaskId, TaskEdit[]>();
   edits.filter((e) => e.field !== 'link').forEach((e) => byTask.set(e.task, [...(byTask.get(e.task) ?? []), e]));
-  await few([...byTask], ([key, own]) => writeTask(caller, tasks.get(key)!, own));
-  await few(edits.filter((e) => e.field === 'link'), (e) => writeLink(caller, tasks.get(e.task)!, e));
+  await few([...byTask], ([key, own]) => { own.forEach((e) => sent.add(e)); return writeTask(caller, tasks.get(key)!, own); });
+  await few(edits.filter((e) => e.field === 'link'), (e) => { sent.add(e); return writeLink(caller, tasks.get(e.task)!, e); });
 }
 
-/** Returns the edits that are still in Jira and could not be put back. Never touches a value somebody else changed. */
+/** Takes only edits of ours. Returns the ones that are still in Jira and could not be put back. Never touches a value somebody else changed. */
 export async function putBack(caller: Caller, edits: TaskEdit[]): Promise<TaskEdit[]> {
   const patient = { ...caller, deadline: caller.deadline + 8000 };
   try {
@@ -104,29 +104,32 @@ export async function putBack(caller: Caller, edits: TaskEdit[]): Promise<TaskEd
 
 export type Written =
   | { ok: true }
-  | { ok: false; why: Problem; left: TaskEdit[] };
+  | { ok: false; why: Problem; left: TaskEdit[]; /** Something was sent to Jira before it failed. */ began: boolean };
 
 /**
  * Brings every edit to its new value, or none. Reads first, so running it again after a crash or a lost
- * reply only does what is still missing.
+ * reply only does what is still missing. A value that is there already counts as done only if `isOurs` says it can
+ * be ours. Otherwise a person set it, and taking it back later would undo their work.
  */
-export async function writeAll(caller: Caller, edits: TaskEdit[]): Promise<Written> {
+export async function writeAll(caller: Caller, edits: TaskEdit[], isOurs: (edit: TaskEdit) => boolean): Promise<Written> {
+  const ours = new Set(edits.filter(isOurs));
+  const before = ours.size;
   let why: Stop;
   try {
     const now = await readNow(caller, edits);
     const values = edits.map((e) => ({ e, v: valueNow(now.get(e.task), e) }));
-    const changed = values.filter(({ e, v }) => v !== e.from && v !== e.to);
+    const changed = values.filter(({ e, v }) => v !== e.from && !(v === e.to && ours.has(e)));
     if (!changed.length) {
-      await send(caller, values.filter(({ e, v }) => v !== e.to).map(({ e }) => e), now);
+      await send(caller, values.filter(({ e, v }) => v !== e.to).map(({ e }) => e), now, ours);
       return { ok: true };
     }
     const conflicts = changed.map(({ e, v }) => conflictOf(e, v));
-    const left = values.some(({ e, v }) => v === e.to) ? await putBack(caller, edits) : [];
-    return { ok: false, left, why: { code: 'conflict', text: conflictText(conflicts), conflicts } };
+    const left = values.some(({ e, v }) => v === e.to && ours.has(e)) ? await putBack(caller, [...ours]) : [];
+    return { ok: false, left, began: false, why: { code: 'conflict', text: conflictText(conflicts), conflicts } };
   } catch (error) {
     why = explain(error, 'save all the changes');
   }
-  return { ok: false, left: await putBack(caller, edits), why: why.problem };
+  return { ok: false, left: ours.size ? await putBack(caller, [...ours]) : [], began: ours.size > before, why: why.problem };
 }
 
 export const conflictText = (conflicts: Conflict[]) => {
