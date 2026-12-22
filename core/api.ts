@@ -56,6 +56,8 @@ export type Reply<T> = { ok: true; data: T } | { ok: false; problem: Problem };
 
 export interface Api {
   setup: { ask: Record<string, never>; reply: Setup };
+  /** Open tasks of this project, so a person can choose which ones the date needs. */
+  listTasks: { ask: { query?: string }; reply: { tasks: { id: TaskId; title: string; owner: string | null; start: Day | null; end: Day | null }[]; more: boolean } };
   createPlan: { ask: { title: string; date: Day; jql?: string; goalTask?: TaskId }; reply: Plan };
   readPlan: { ask: { plan: string }; reply: { plan: Plan; options: Option[]; rescue: Rescue | null; noticed: Slip[];
     /** What had to be assumed because Jira doesn't say, for example a task with only one date. */
@@ -68,10 +70,12 @@ export interface Api {
   preview: { ask: { rescue: string }; reply: { edits: JiraEdit[]; conflicts: Conflict[] } };
   save: { ask: { rescue: string; version: number }; reply: { rescue: Rescue; edits: JiraEdit[] } };
   undo: { ask: { rescue: string; version: number }; reply: { rescue: Rescue; conflicts: Conflict[] } };
+  /** Asks everybody who hasn't answered once more, at most once an hour. */
+  remind: { ask: { rescue: string; version: number }; reply: Rescue };
   drop: { ask: { rescue: string; version: number }; reply: Rescue };
   /** What a task's owner sees in the task panel. */
   readTask: { ask: { task: TaskId }; reply: { plan: Plan | null; recorded: Option[]; suggested: Option[]; question: { rescue: Rescue; option: Option; repair: Repair } | null } & MaybeIncomplete };
-  recordOption: { ask: { task: TaskId; change: Change; hurt: Option['hurt']; loses: string; money?: number }; reply: Option };
+  recordOption: { ask: { task: TaskId; change: Change; hurt: Option['hurt']; loses: string; money?: number; how?: string }; reply: Option };
   forgetOption: { ask: { task: TaskId; option: string }; reply: { done: true } };
   /** Makes a part of the sample and says how far it is. Call it again until `made` equals `total`. */
   addSample: { ask: { projectKey: string }; reply: { plan: string; made: number; total: number } };

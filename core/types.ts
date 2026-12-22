@@ -45,6 +45,8 @@ export interface Plan {
   goal: Goal;
   protectedGoals: Goal[];
   calendar: Calendar;
+  /** Three-letter code for every `money` in this plan, for example 'EUR'. Left out when nobody said. */
+  currency?: string;
 }
 
 /** One late fact: this task will end this many working days later than planned. */
@@ -65,6 +67,8 @@ export interface Evidence { text: string; tasks?: TaskId[]; url?: string }
 export interface Option {
   id: string;
   change: Change;
+  /** How, in the owner's words, starting with a verb: "Send the kettles by express van". */
+  how?: string;
   /** Everyone who has to say yes. Never empty. */
   ask: PersonId[];
   /** How much this hurts, 1 (barely) to 5 (badly), and in words what is lost. */
