@@ -19,7 +19,7 @@ export interface Issue {
   /** Nobody has touched it in the last 60 days. */
   forgotten?: boolean;
 }
-export interface Project { key: string; name: string; startField: boolean; dueField: boolean; labelsField: boolean; required: string[]; /** Real Jira's edit call ignores screens. With this it refuses fields that aren't on one. */ strictEdit: boolean; lead: string | null; hiddenFrom: Set<string>; cant: Map<string, Set<string>> }
+export interface Project { key: string; name: string; /** What its workflow has. Jira's own "Task tracking" template has no "In Progress". */ steps: Status[]; startField: boolean; dueField: boolean; labelsField: boolean; required: string[]; /** Real Jira's edit call ignores screens. With this it refuses fields that aren't on one. */ strictEdit: boolean; lead: string | null; hiddenFrom: Set<string>; cant: Map<string, Set<string>> }
 export interface Seed { summary?: string; status?: Status; assignee?: string | null; due?: string | null; start?: string | null; blockedBy?: string[]; components?: string[]; type?: string; resolved?: string; startedAt?: string; properties?: Record<string, any> }
 
 const ALL = ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'SCHEDULE_ISSUES', 'ASSIGN_ISSUES', 'LINK_ISSUES', 'DELETE_ISSUES', 'TRANSITION_ISSUES', 'ADD_COMMENTS'];
@@ -29,6 +29,7 @@ export class FakeJira {
   links: { id: string; blocker: string; blocked: string }[] = [];
   projects = new Map<string, Project>();
   people = new Map<string, string>();
+  today = () => '2027-01-04';
   pages: { title: string; body: string; spaceId: string }[] = [];
   confluence = true;
   /** Only a space with the project's key belongs to the project. The first one is for the whole company. */
@@ -41,7 +42,7 @@ export class FakeJira {
   private next = 10001;
 
   project(key: string, options: Partial<Omit<Project, 'key'>> = {}) {
-    this.projects.set(key, { key, name: `${key} project`, startField: true, dueField: true, labelsField: true, required: [], strictEdit: false, lead: null, hiddenFrom: new Set(), cant: new Map(), ...options });
+    this.projects.set(key, { key, name: `${key} project`, steps: ['todo', 'doing', 'done'], startField: true, dueField: true, labelsField: true, required: [], strictEdit: false, lead: null, hiddenFrom: new Set(), cant: new Map(), ...options });
     return this;
   }
   person(id: string, name: string) { this.people.set(id, name); return this; }
@@ -221,11 +222,14 @@ export class FakeJira {
       return ok({ id: '1' }, 201);
     }
     if (parts[6] === 'transitions') {
-      // To Do -> In Progress -> Done, one step at a time.
-      const next = { todo: 'doing', doing: 'done', done: null }[i.status] as Status | null;
+      // One step at a time, in the order of the project's workflow.
+      const { steps } = this.projects.get(i.project)!;
+      const next = steps[steps.indexOf(i.status) + 1] ?? null;
       if (r.method === 'GET') return ok({ transitions: next ? [{ id: STATUS[next].id, to: { id: STATUS[next].id, statusCategory: { key: STATUS[next].key } }, fields: {} }] : [] });
       if (!next || body.transition.id !== STATUS[next].id) return no(400, ['It seems that you have tried to perform an illegal workflow operation.']);
       i.status = next;
+      i.history.push({ at: `${this.today()}T09:00:00.000+0000`, to: STATUS[next].id });
+      i.resolved = next === 'done' ? this.today() : null;
       return ok(null, 204);
     }
     if (r.method === 'DELETE') {
@@ -284,5 +288,6 @@ export function site(today: string): Site {
     http: async (r) => { await null; clock.now += 5; return jira.request(r, person); },
     store, now: () => new Date(clock.now), sleep: async (ms) => { slept.push(ms); clock.now += ms; }, id: () => `id${String(++ids).padStart(4, '0')}`,
   });
+  jira.today = () => new Date(clock.now).toISOString().slice(0, 10);
   return { jira, store, world, clock, slept, as: (person, project = 'KET', via = 'page') => ({ world: world(person), person, via, projectKey: project, issueKey: null, deadline: clock.now + 15_000 }) };
 }

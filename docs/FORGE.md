@@ -99,6 +99,8 @@ The tests run against a fake Jira (`tests/forge/fake.ts`). Each difference found
 | Editing a date needs the field on the project's screen | Creating does, editing doesn't. The sample sets dates right after creating |
 | New tasks have no owner unless one is given | Jira gives them to the project lead unless told not to |
 | Action descriptions can be of any length | Deploying refuses more than 255 characters |
+| Every workflow has an "In Progress" | The template Jira offers first has only "To Do" and "Done". Each sample task carries how far it is meant to be, and that counts until Jira says it is further |
+| Whoever makes a project may delete its tasks | In a new company-managed project nobody may |
 
 ## How much each step asks
 

@@ -19,6 +19,8 @@ export interface Mark {
   start?: Day;
   end?: Day;
   skipped?: boolean;
+  /** How far a sample task is meant to be. Not every workflow has an "In Progress", or lets a task go to "Done" just like that. */
+  status?: 'doing' | 'done';
   /** Sample history: working days it really took. */
   took?: number;
 }

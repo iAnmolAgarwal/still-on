@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
 import type { Site } from './fake';
 import { allAgree, ok, problem, say } from './launch';
+import { sampleLaunch } from '../../core/index';
+import { daily, onIssueChange } from '../../src/watch';
 import { site } from './fake';
 import { undoAll, writeAll } from '../../src/write';
 
@@ -47,6 +49,51 @@ describe('the sample launch', () => {
     expect(read.noticed).toEqual([]);
     expect([...s.jira.issues.values()].every((i) => i.assignee === null && i.start && i.due)).toBe(true);
     expect((await ok('setup', s.as('boss'), {})).plans).toMatchObject([{ id: plan, demo: true }]);
+  });
+
+  describe.each([
+    ['only To Do and Done, as in the template Jira offers first', ['todo', 'done']],
+    ['only To Do', ['todo']],
+    ['no way to Done', ['todo', 'doing']],
+    ['In Progress as well', ['todo', 'doing', 'done']],
+  ] as [string, ('todo' | 'doing' | 'done')[]][])('in a project whose workflow has %s', (_, steps) => {
+    const made = async () => { const s = empty({ steps }); return { s, plan: (await add(s)).plan }; };
+
+    it('tells the same story: the plan is the one in core, and nothing is late yet', async () => {
+      const { s, plan } = await made();
+      const read = await ok('readPlan', s.as('boss'), { plan });
+      expect(read.noticed).toEqual([]);
+      const core = sampleLaunch(read.plan.today).plan;
+      const title = (tasks: { id: string; title: string }[]) => new Map(tasks.map((t) => [t.id, t.title]));
+      const story = (p: typeof core) => p.tasks.map((t) => [t.title, t.status, t.start, t.end, t.owner, t.project, t.blockedBy.map((b) => title(p.tasks).get(b)).sort()]).sort();
+      expect(story(read.plan)).toEqual(story(core));
+      expect(core.tasks.some((t) => t.status === 'doing' && t.start < read.plan.today)).toBe(true);
+      // The first try of the tour, with the same suggestions from finished work.
+      const print = read.plan.tasks.find((t) => t.title === 'Print the boxes')!.id;
+      const { result, options } = await ok('tryslip', s.as('boss'), { plan, slip: { task: print, days: 4 } });
+      expect(result).toMatchObject({ kind: 'plans', without: { daysLate: 4 } });
+      const usual = await ok('readPlan', s.as('boss'), { plan });
+      expect(options.map((o) => o.source).sort()).toEqual(usual.options.map((o) => o.source).sort());
+      expect(usual.options.length).toBeGreaterThan(5);
+    });
+
+    it('is not called late in the background either', async () => {
+      const { s } = await made();
+      const before = s.jira.writes().length;
+      await daily(s.world('app'));
+      for (const key of s.jira.issues.keys()) expect(await onIssueChange(s.world('app'), { issue: { key, fields: { project: { key: 'KET' } } }, changelog: { items: [{ field: 'duedate', fieldId: 'duedate' }] } })).toEqual([]);
+      expect(s.jira.writes()).toHaveLength(before);
+    });
+  });
+
+  it('believes Jira when somebody really finishes the task that is under way', async () => {
+    const s = empty({ steps: ['todo', 'done'] });
+    const { plan } = await add(s);
+    const status = async () => (await ok('readPlan', s.as('boss'), { plan })).plan.tasks.find((t) => t.title === 'Box artwork')!.status;
+    expect([...s.jira.issues.values()].find((i) => i.summary === 'Box artwork')!.status).toBe('todo');
+    expect(await status()).toBe('doing');
+    [...s.jira.issues.values()].find((i) => i.summary === 'Box artwork')!.status = 'done';
+    expect(await status()).toBe('done');
   });
 
   it('can launch on a chosen day, which is checked before any task is made', async () => {

@@ -55,8 +55,10 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   const byApp = new Map<TaskId, Seen>();
   const byPerson = new Map<TaskId, Seen>();
   // Tasks can be left over from a sample that was removed. Outside the sample nobody can answer for its people.
-  const real = (t: Seen): Seen => (!record.sample && isMadeUp(t.owner) ? { ...t, owner: t.assignee, ownerName: t.assigneeName } : t);
-  const keep = (into: Map<TaskId, Seen>, tasks: Seen[]) => tasks.forEach((t) => into.set(t.key, real(t)));
+  const real = (t: Seen): Seen => (isMadeUp(t.owner) ? { ...t, owner: t.assignee, ownerName: t.assigneeName } : t);
+  // The sample tells the same story in every workflow. A task that is meant to be under way is, until Jira says it is further.
+  const story = (t: Seen): Seen => (t.mark.status === 'done' || (t.mark.status === 'doing' && t.status === 'todo') ? { ...t, status: t.mark.status } : t);
+  const keep = (into: Map<TaskId, Seen>, tasks: Seen[]) => tasks.forEach((t) => into.set(t.key, record.sample ? story(t) : real(t)));
   const nobody = caller.via === 'background';
   // Also those that Jira didn't give, because they are hidden or gone. Asking again gives the same.
   const tried = new Set<TaskId>();

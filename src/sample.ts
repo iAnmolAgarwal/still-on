@@ -44,11 +44,11 @@ const stateKey = (project: string) => `sample:${project}`;
 function pieces(sample: Sample, id: string): Piece[] {
   const open = sample.plan.tasks.map((t): Piece => ({
     part: t.id, title: t.title, status: t.status, start: t.start, end: t.end, blockedBy: t.blockedBy,
-    mark: { sample: id, part: t.id, project: t.project, ...(t.owner ? { owner: t.owner } : {}), ...(t.type ? { kind: t.type } : {}) },
+    mark: { sample: id, part: t.id, project: t.project, ...(t.owner ? { owner: t.owner } : {}), ...(t.type ? { kind: t.type } : {}), ...(t.status === 'todo' ? {} : { status: t.status }) },
   }));
   const finished = sample.finished.map((t): Piece => ({
     part: t.id, title: t.title, status: 'done', start: t.start, end: t.end, blockedBy: [],
-    mark: { sample: id, part: t.id, project: sample.plan.goal.project, ...(t.owner ? { owner: t.owner } : {}), kind: t.type, took: t.days },
+    mark: { sample: id, part: t.id, project: sample.plan.goal.project, ...(t.owner ? { owner: t.owner } : {}), kind: t.type, status: 'done', took: t.days },
   }));
   return [...finished, ...open];
 }
