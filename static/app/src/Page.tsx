@@ -1,13 +1,13 @@
 /** The project page: what to show first, and everything around the dashboard that only exists in a real Jira. */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alone, Safe, Waiting } from './Bits';
+import { Safe, Waiting } from './Bits';
 import { watched, type Backend } from './data';
 import { addSample, Desk, removeSample, shelf, type Opened } from './flow';
 import { agreement, applyAnswers, type Answer, type Call, type Problem, type Rescue, type Setup } from './look/core';
 import { AnswerForm } from './look/dash/AnswerForm';
 import { Dashboard } from './look/dash/Dashboard';
 import { curly, dayMonth, digits, together } from './look/dash/say';
-import { Failed, Loading, Partial } from './look/dash/States';
+import { Alone, Failed, Loading, Partial } from './look/dash/States';
 import { Button, Sheet } from './look/dash/ui';
 import { firstTry, question, rows } from './look/story';
 import { inTitles, list, longDay, namesOf, shortDay, type Names } from './look/words';
@@ -100,7 +100,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
     case 'dashboard': break;
   }
 
-  const { read, slip } = screen, names = { ...namesOf(read.plan, rescue?.log), me: setup?.me };
+  const { read, slip } = screen, names = { ...namesOf(read.plan, rescue?.log, read.asker), me: setup?.me };
   const waits = !demo && rescue?.stage === 'asking' && rescue.chosen ? agreement(rescue.chosen, rescue.options, rescue.answers).waiting.find((w) => w.person === setup?.me) : undefined;
   const mine = waits && applyAnswers(rescue!.options, rescue!.answers).options.find((o) => o.id === waits.option);
   const answer = async (a: Answer) => {
@@ -109,7 +109,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
     // The dashboard starts again from how things stand now. Jira may have changed, too, if the answer was refused.
     if (!now) return;
     const again = r.ok ? null : await desk.call('readPlan', { plan: read.plan.id });
-    put({ at: 'dashboard', read: { ...(again?.ok ? again.data : read), rescue: now }, slip: now.slip });
+    put({ at: 'dashboard', read: { ...(again?.ok ? { ...again.data, asker: again.data.asker ?? read.asker } : read), rescue: now }, slip: now.slip });
   };
   const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && together(curly(digits(`${mineAsked.say} ${mineAsked.key}`)));
   const broken = read.incomplete ? <Partial text={read.incomplete} /> : <Failed text="Something in this plan is unusual, so Still On can’t draw it." again={() => void begin(read.plan.id)} />;

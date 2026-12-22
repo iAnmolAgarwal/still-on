@@ -28,14 +28,14 @@ const AFTER: [IconName, string][] = [['people', 'You see every answer here.'], [
 const BEFORE: [IconName, string][] = [['compare', 'You see the plan and its cost.'], ['send', 'Your question goes out in Jira.'], ['save', 'Once everyone says yes, you save to Jira.'], ['undo', 'You can undo it for 7 days.']];
 
 export function Dashboard({ world, open, slip: first, me, reply, passes, visit, demo }: Start & { /** The reader. */ me: string; /** Opens the reader's own question. */ reply?: () => void; /** The sample: its people are made up, so somebody answers for them. */ demo?: boolean; /** Opens an address outside this page. */ visit?: (url: string) => void; /** Only the sample uses this: its clock moves on around every answer. */ passes?: (when: 'before' | 'after') => void }) {
-  const [{ plan, incomplete, noticed }, setRead] = useState(open), [slip, setSlip] = useState(first), [rescue, setRescue] = useState(open.rescue), [picked, pick] = useState<string | null>(null);
+  const [{ plan, incomplete, noticed, asker }, setRead] = useState(open), [slip, setSlip] = useState(first), [rescue, setRescue] = useState(open.rescue), [picked, pick] = useState<string | null>(null);
   const [tried, setTried] = useState<({ for: string } & Api['tryslip']['reply']) | null>(null), [edits, setEdits] = useState<JiraEdit[]>([]);
   const [chosenRow, setRow] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null), [busy, setBusy] = useState(false), [note, setNote] = useState<string | null>(null), [sure, setSure] = useState(false), [all, setAll] = useState(false), [editing, setEditing] = useState(false), [undone, setUndone] = useState(false);
   const [idea, setIdea] = useState<string | null>(null), [writing, setWriting] = useState(false), [offers, setOffers] = useState<{ id: string; whose: string; days: number }[]>([]), [refused, setRefused] = useState<string[]>([]);
-  const names = useMemo(() => { const n = namesOf(plan, rescue?.log), first = (s: string) => s.split(' ')[0];
-    // First names, as long as only one person in the plan has it.
-    const calls = (id: string | null | undefined) => { const all = n.person(id), short = first(all); return short.length > 1 && plan.people.filter((p) => first(p.name) === short).length === 1 && plan.people.some((p) => p.id === id) ? short : all; };
-    return { ...n, me, myName: n.person(me), person: calls, task: (id: string) => curly(n.task(id)) }; }, [plan, rescue, me]), key = `${slip.task}:${slip.days}:${offers.map((o) => o.id).join()}`, turn = useRef(0);
+  const names = useMemo(() => { const n = namesOf(plan, rescue?.log, asker), everybody = asker && !plan.people.some((p) => p.id === asker.id) ? [...plan.people, asker] : plan.people, first = (s: string) => s.split(' ')[0];
+    // First names, as long as only one of these people has it.
+    const calls = (id: string | null | undefined) => { const all = n.person(id), short = first(all); return short.length > 1 && everybody.filter((p) => first(p.name) === short).length === 1 && everybody.some((p) => p.id === id) ? short : all; };
+    return { ...n, me, myName: n.person(me), person: calls, task: (id: string) => curly(n.task(id)) }; }, [plan, rescue, asker, me]), key = `${slip.task}:${slip.days}:${offers.map((o) => o.id).join()}`, turn = useRef(0);
 
   useEffect(() => {
     if (rescue) return;
@@ -69,7 +69,7 @@ export function Dashboard({ world, open, slip: first, me, reply, passes, visit, 
     if (r.ok) { setNote(null); await done(r.data); } else {
       setNote(curly(inTitles(r.problem.text, names)));
       // Something changed while the page was open. It goes on from how things stand now, and an open question stays open with the new facts.
-      if (r.problem.latest) { const now = await world.call('readPlan', { plan: plan.id }); if (now.ok) setRead(now.data); setRescue(r.problem.latest); }
+      if (r.problem.latest) { const now = await world.call('readPlan', { plan: plan.id }); if (now.ok) setRead({ ...now.data, asker: now.data.asker ?? asker }); setRescue(r.problem.latest); }
     }
     setBusy(false);
   }
@@ -134,8 +134,8 @@ export function Dashboard({ world, open, slip: first, me, reply, passes, visit, 
     <main className={`dash ${asked ? 'asked' : 'choose'}${ideas.length ? ' open' : ''}`} aria-busy={!live}>
       <div className="left">
         <section className="card head" aria-label="Where the date stands">
-          <div className="line1"><Logo /><p className="name">{curly(plan.title)}{demo && <b>Sample</b>}</p><Look />
-            <p className={`jira${saved ? ' saved' : ''}`}><Icon name={saved ? 'check' : 'lock'} size={15} />{saved ? 'Jira has your new dates' : stage === 'agreed' ? 'Jira still has your old dates' : undone ? 'Jira has your old dates again' : 'Your dates in Jira haven’t changed'}</p></div>
+          <div className="line1"><Logo /><p className="name">{curly(plan.title)}{demo && <b>Sample</b>}</p>
+            <p className={`jira${saved ? ' saved' : ''}`}><Icon name={saved ? 'check' : 'lock'} size={15} />{saved ? 'Jira has your new dates' : stage === 'agreed' ? 'Jira still has your old dates' : undone ? 'Jira has your old dates again' : 'Your dates in Jira haven’t changed'}</p><Look /></div>
           <h1>{head}</h1>
           {no && stage === 'asking' && <p className="partial news">{no.text}</p>}
           {incomplete && <p className="partial">{curly(incomplete)}</p>}

@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Frame, type Page } from 'playwright-core';
-import { TODAY, type Jira } from '../tests/real';
+import type { Jira } from '../tests/real';
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url));
 /** What @forge/csp puts on a page when the manifest asks for nothing extra, without the Atlassian addresses. */
@@ -53,7 +53,7 @@ export async function host() {
     browser ??= await chromium.launch({ executablePath: shell() });
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SCALE ?? 1), colorScheme: dark ? 'dark' : 'light', timezoneId: 'Europe/Berlin' });
     const went: string[] = [];
-    await context.clock.install({ time: new Date(`${TODAY}T09:00:00Z`) });
+    await context.clock.install({ time: new Date(jira.clock.now) });
     if (slowFiles) await context.route('**/assets/**', async (r) => { await new Promise((done) => { setTimeout(done, slowFiles); }); await r.continue(); });
     await context.exposeFunction('stillOnInvoke', async (name: string, payload: unknown, { person, project, task }: { person: string; project: string; task?: string }) => {
       if (wait) await new Promise((done) => { setTimeout(done, wait); });

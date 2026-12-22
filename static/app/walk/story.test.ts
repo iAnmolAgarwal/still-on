@@ -205,7 +205,7 @@ describe('five tasks of somebody’s own, where nobody has written anything down
     await s.close();
   });
   it('asks a colleague in the panel on their task, who answers there', async () => {
-    const j = jira((x) => { five(x, 'ben'); x.jira.person('ben', 'Ben'); x.jira.get('KET-5').assignee = 'boss'; }), s = await show(j);
+    const j = jira((x) => { five(x, 'ben'); x.jira.person('ben', 'Ben'); }), s = await show(j); // Bo has no task in this plan.
     await watch(s); late(j);
     const p = await show(j, { person: 'ben', task: 'KET-1' }); await offers(p);
     await s.reload(); await at.plans(s); await next(s); await at.asked(s);
@@ -359,7 +359,29 @@ describe('the look', () => {
   });
   it('fits the narrow page beside Jira’s navigation, without a sideways scrollbar', async () => {
     const j = jira();
-    for (const width of [1395, 1200, 1000, 760]) { const s = await show(j, { width }); if (width === 1395) await addSample(s); else await at.plans(s); await picture(s, `55 Plans at ${width}`); expect(await s.app.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0); await settles(s); await s.close(); }
+    for (const width of [1395, 1200, 1000, 760]) { const s = await show(j, { width }); if (width === 1395) await addSample(s); else await at.plans(s); await picture(s, `55 Plans at ${width}`); expect(await s.app.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0); if (width === 760) expect(await s.app.evaluate(() => Math.round(document.querySelector('.rail')!.getBoundingClientRect().top - document.querySelector('.left')!.getBoundingClientRect().bottom))).toBe(12); await settles(s); await s.close(); }
+  });
+  it('keeps the face in the corner of the card and the switch in the corner of the page, clear of every word', async () => {
+    for (const width of [1600, 1200, 700, 480, 340]) {
+      const s = await show(jira(), { width }); await at.start(s);
+      const { face, look, touched, lines } = await s.app.evaluate(() => {
+        const card = document.querySelector('.alone .card')!, c = card.getBoundingClientRect(), f = card.querySelector('.felt')!.getBoundingClientRect(), l = document.querySelector('.look')!.getBoundingClientRect(), pad = getComputedStyle(card);
+        const words = [...card.querySelectorAll('h1,p,button,img')].flatMap((e) => { const r = document.createRange(); r.selectNodeContents(e); return [...r.getClientRects(), ...(e.matches('button,img') ? [e.getBoundingClientRect()] : [])]; });
+        const near = (a: DOMRect, b: DOMRect, room: number) => a.width > 0 && a.right > b.left - room && a.left < b.right + room && a.bottom > b.top - room && a.top < b.bottom + room;
+        const h = document.createRange(); h.selectNodeContents(card.querySelector('h1')!);
+        return { face: [c.right - parseFloat(pad.paddingRight) - parseFloat(pad.borderRightWidth) - f.right, f.top - c.top - parseFloat(pad.paddingTop) - parseFloat(pad.borderTopWidth)].map(Math.round), look: [l.top, innerWidth - l.right, l.width].map(Math.round), touched: words.filter((r) => near(r, f, 4)).length + Number(near(c, l, 8)), lines: h.getClientRects().length };
+      });
+      expect(face).toEqual([0, 0]); expect(look).toEqual(width > 480 ? [20, 20, 36] : [12, 12, 36]); expect(touched).toBe(0); if (width >= 700) expect(lines).toBe(1); await s.close();
+    }
+  });
+  it('has the switch at the right end of the dashboard’s first line, and none in the panel', async () => {
+    const j = jira();
+    // Between 900 and 1035 the name of the sample takes two lines, beside the narrow second column.
+    for (const width of [1320, 1040, 760, 480]) {
+      const s = await show(j, { width }); if (width === 1320) await addSample(s); else await at.plans(s);
+      expect(await s.app.evaluate(() => { const line = document.querySelector('.line1')!, l = line.querySelector('.look')!, r = l.getBoundingClientRect(); return [l === line.lastElementChild, Math.round(line.getBoundingClientRect().right - r.right), innerWidth > 480 ? Math.round(line.getBoundingClientRect().height) : 28]; })).toEqual([true, 0, 28]); await s.close();
+    }
+    const p = await show(j, { task: [...j.jira.issues.keys()][0] }); await p.app.locator('.panel h1').waitFor(); expect(await p.app.locator('.look').count()).toBe(0); await p.close();
   });
 });
 

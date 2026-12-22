@@ -36,11 +36,14 @@ type Id = PersonId | null | undefined;
 /** Somebody in a sentence: "you" for the reader. */
 export const called = (id: Id, names: Names) => (id && id === names.me ? 'you' : names.person(id));
 export const whose = (id: Id, names: Names) => (id && id === names.me ? 'your' : `${names.person(id)}’s`);
-export function namesOf(plan: Plan, log: { text: string }[] = []): Names {
+/** `asker` is whoever reported the delay and asked. They may have no task in the plan, so its people may not include them. */
+export function namesOf(plan: Plan, log: { text: string }[] = [], asker?: Person): Names {
   const titles = new Map<string, string>();
   for (const { text } of log) for (const m of text.matchAll(/([A-Z][A-Z0-9_]+-\d+) "([^"]+)"/g)) titles.set(m[1], m[2]);
   for (const t of plan.tasks) titles.set(t.id, t.title);
   const people = new Map(plan.people.map((p: Person) => [p.id, p.name]));
+  // The plan says "Someone" for a person whose name it didn't get.
+  if (asker && (people.get(asker.id) ?? 'Someone') === 'Someone') people.set(asker.id, asker.name);
   return {
     today: plan.today, currency: plan.currency,
     task: (id) => (titles.has(id) ? `“${titles.get(id)}”` : id || 'a task you can’t see'),

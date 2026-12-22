@@ -1,6 +1,6 @@
 /** Still On for somebody's own tasks: name the date, choose the tasks, see what Jira is missing. */
 import { useEffect, useRef, useState } from 'react';
-import { Alone } from './Bits';
+import { Alone } from './look/dash/States';
 import type { Backend } from './data';
 import type { Api, Setup } from './look/core';
 import { curly } from './look/dash/say';

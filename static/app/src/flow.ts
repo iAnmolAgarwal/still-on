@@ -122,7 +122,7 @@ export class Desk {
     const read = fresh && r.data.rescue?.stage === 'saved' ? { ...r.data, rescue: null } : r.data;
     if (read.rescue?.stage === 'saved') {
       const picture = this.kept.get(read.rescue.id);
-      if (picture) return { ok: true, data: this.start({ ...picture.read, rescue: read.rescue }, picture.slip) };
+      if (picture) return { ok: true, data: this.start({ ...picture.read, rescue: read.rescue, asker: read.asker ?? picture.read.asker }, picture.slip) };
       const p = await this.backend.call('preview', { rescue: read.rescue.id });
       this.see(read.rescue);
       return p.ok ? { ok: true, data: { at: 'saved', read, rescue: read.rescue, edits: p.data.edits } } : p;

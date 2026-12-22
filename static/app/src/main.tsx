@@ -1,6 +1,5 @@
 /** The page inside Jira. */
-import { Alone } from './Bits';
-import { Failed } from './look/dash/States';
+import { Alone, Failed } from './look/dash/States';
 import { draw, reload, root } from './screen';
 
 async function start() {

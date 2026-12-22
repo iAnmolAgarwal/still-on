@@ -1,11 +1,15 @@
 /** What stands on the page before there is a plan, or when it cannot be read. */
 import type { ReactNode } from 'react';
+import { Look } from './Look';
 import type { Status } from './model';
 import { curly } from './say';
 import { Button, Face, Icon, Logo } from './ui';
 
-function Alone({ mood, say, children, busy }: { mood: Status; say: string; children?: ReactNode; busy?: boolean }) {
-  return <main className="dash alone" aria-busy={busy}><section className="card"><Logo /><div className="felt" aria-hidden="true"><Face mood={mood} /></div><h1 role={busy ? 'status' : undefined}>{say}</h1>{children}</section></main>;
+/** One card in the middle: the logo and the headline on the left, the face beside them in the corner, everything else below at full width. The look is changed in the corner of the page. */
+export function Alone({ mood, say, children, busy, wide, look }: { mood: Status; say: string; children?: ReactNode; busy?: boolean; wide?: boolean; /** Where people stay for a while, they can change the look. */ look?: boolean }) {
+  return <main className="dash alone" aria-busy={busy}>{look && <Look />}<section className={`card${wide ? ' roomy' : ''}`}>
+    <header><div><div className="line1"><Logo /></div><h1 role={busy ? 'status' : undefined}>{say}</h1></div><div className="felt" aria-hidden="true"><Face mood={mood} /></div></header>
+    {children}</section></main>;
 }
 export const Loading = () => <Alone mood="idle" busy say="Still On is reading your plan."><p>No task date changes while it reads.</p></Alone>;
 export const Empty = ({ start }: { start: () => void }) => <Alone mood="waiting" say="Is one of your tasks late? You may still make your date.">

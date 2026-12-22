@@ -8,8 +8,8 @@ import { site, type Site } from '../../../tests/forge/fake';
 export const TODAY = '2027-01-04';
 export interface Jira extends Site { calls: Call[]; /** Somebody signed in, on the project page or on a task. */ at(person: string, here?: { project?: string; task?: string }): Backend; /** The next call of this name never comes back, though it does its work with `after`. */ lose(name: Call, after?: boolean): void; ask(person: string, name: string, payload: unknown, here?: { project?: string; task?: string }): Promise<unknown> }
 
-export function jira(prepare: (s: Site) => void = () => {}): Jira {
-  const s = site(TODAY), calls: Call[] = [], lost: { name: Call; after: boolean }[] = [];
+export function jira(prepare: (s: Site) => void = () => {}, today = TODAY): Jira {
+  const s = site(today), calls: Call[] = [], lost: { name: Call; after: boolean }[] = [];
   s.jira.project('KET').person('boss', 'Bo');
   prepare(s);
   // What src/index.ts does with a call. Everything goes through text, like on the way through Forge.

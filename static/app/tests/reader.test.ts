@@ -15,7 +15,7 @@ async function asked(first: string, third: string) {
   return { j, plan, rescue: (await ok(b, 'startRescue', { plan, slip, repair: result.repairs[0].id })).rescue };
 }
 async function reads(j: Jira, plan: string, me: string) {
-  const { plan: p, rescue } = await ok(j.at(me), 'readPlan', { plan }), r = rescue!, n = namesOf(p, r.log), names = { ...n, me, myName: n.person(me) };
+  const { plan: p, rescue, asker } = await ok(j.at(me), 'readPlan', { plan }), r = rescue!, n = namesOf(p, r.log, asker), names = { ...n, me, myName: n.person(me) };
   const rows = peopleOf(factsOf(p, [r.slip], r.chosen, r.options, r.answers, true)), waits = [...new Set(openRows(rows).map((x) => x.person))];
   return { names, rows, since: sinceWhen(r, waits, names).replace(/ (at \d\d:\d\d|on \d+ \w+)/g, ' …'), log: happened(r, names, waits).map((e) => e.text).reverse(), no: afterNo(r, rows, names) };
 }
@@ -49,4 +49,13 @@ it('the verb fits: Mei agrees, you agree, Mei and Leo agree', () => {
   const on = (...ids: string[]) => needsOf({ needs: [{ status: 'waiting', people: ids.map((id) => ({ id, yes: false })) }] } as never, names).join(' ');
   expect([on('mei'), on('me'), on('me', 'leo')]).toEqual(['Mei agrees', 'you agree', 'Leo and you agree']);
   expect(everyone(['me', 'mei', 'me'], names)).toBe('Mei and you');
+});
+it('names whoever asked even if they have no task in the plan, and has a sentence without a name', async () => {
+  const { j, plan } = await asked('ann', 'ben'), alone = async () => { for (const i of j.jira.issues.values()) if (i.assignee === 'boss') i.assignee = 'ann'; return reads(j, plan, 'ben'); };
+  expect((await alone()).log).toEqual(['Bo reported the delay.', 'Bo asked Ann and you.']);
+  const { plan: p } = await ok(j.at('ben'), 'readPlan', { plan }), nameless = { ...p, people: [...p.people, { id: 'boss', name: 'Someone' }] };
+  expect(namesOf(nameless, [], { id: 'boss', name: 'Bo' }).person('boss')).toBe('Bo');
+  expect(namesOf({ ...p, people: [...p.people, { id: 'boss', name: 'Bo in Jira' }] }, [], { id: 'boss', name: 'Bo' }).person('boss')).toBe('Bo in Jira');
+  j.jira.people.delete('boss');
+  expect((await reads(j, plan, 'ben')).log).toEqual(['Someone reported the delay.', 'Someone asked Ann and you.']);
 });
