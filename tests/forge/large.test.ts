@@ -41,7 +41,7 @@ it('refuses to save before the first write when there is no room to write down h
   const start = l.jira.snapshot();
   await grow(l, rescue, 225_000);
   const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
-  expect(why).toMatchObject({ code: 'too-big', text: "This rescue has grown too large to store, so nothing was changed. Drop it, make the plan's search narrower, and start again." });
+  expect(why).toMatchObject({ code: 'too-big', text: "This has grown too large for Still On to store, so nothing was changed. Drop it, make your plan's search narrower, and start again." });
   expect(l.jira.snapshot()).toEqual(start);
   expect(l.jira.writes().filter((w) => w.method === 'PUT')).toEqual([]);
   expect((await ok('drop', l.as('boss'), { rescue: rescue.id, version: rescue.version })).stage).toBe('dropped');

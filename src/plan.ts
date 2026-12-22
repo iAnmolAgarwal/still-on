@@ -80,7 +80,7 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   const inside = nobody || may.has('BROWSE_PROJECTS');
   if (insideOnly && !inside) throw noPlan();
   const found = { tasks: [...asPerson.tasks, ...asApp.tasks], more: asPerson.more || asApp.more };
-  if (found.more) throw stop('too-big', `This plan's search finds more than ${MOST_TASKS} tasks. Make the search narrower, for example by leaving out finished work.`);
+  if (found.more) throw stop('too-big', `Your plan's search finds more than ${MOST_TASKS} tasks. Make it narrower, for example by leaving out finished work.`);
   const own = new Set([...record.own, ...found.tasks.map((t) => t.key)]);
   await load(own);
 
@@ -91,14 +91,14 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
     const search = (as: 'user' | 'app') => unlessRefused(searchTasks(caller, as, elsewhereJql(owners, today, record.project), MOST_TASKS), () => searchTasks(caller, as, elsewhereJql(owners, today, null), MOST_TASKS));
     const [asPerson, asApp] = await Promise.all([nobody ? NOTHING : search('user'), search('app')]);
     // Leaving one out could give somebody two things to do at once without a word.
-    if (asPerson.more || asApp.more) throw stop('too-big', `The people in this plan have more than ${MOST_TASKS} open tasks in other projects, too many to check that nobody gets two things at once. Make the plan's search narrower, so it covers fewer people.`);
+    if (asPerson.more || asApp.more) throw stop('too-big', `The people in your plan have more than ${MOST_TASKS} open tasks in other projects, too many to check that nobody gets two things at once. Make your plan's search narrower, so it covers fewer people.`);
     [...asPerson.tasks, ...asApp.tasks].forEach((t) => elsewhere.add(t.key));
     await load(elsewhere);
   }
   for (let round = 0; round < CHAIN_ROUNDS; round++) {
     const next = [...new Set([...byApp.values(), ...byPerson.values()].flatMap((t) => t.blockers.map((b) => b.key)))].filter((k) => !tried.has(k));
     if (!next.length) break;
-    if (byApp.size + next.length > MOST_TASKS * 2) throw stop('too-big', 'This plan is connected to too many tasks to calculate. Choose one task as the goal, so Still On only follows what leads to it.');
+    if (byApp.size + next.length > MOST_TASKS * 2) throw stop('too-big', 'Your plan is connected to too many tasks to calculate. Choose one task as the goal, so Still On only follows what leads to it.');
     await load(next);
   }
 

@@ -34,6 +34,8 @@ describe('comments on tasks', () => {
     for (const { i, text } of written) {
       for (const other of all) if (other !== i) { expect(text, `${other.key} on ${i.key}`).not.toContain(other.key); expect(text, `${other.summary} on ${i.key}`).not.toContain(other.summary); }
       expect(text).not.toMatch(/Autumn launch|KET project|merger comes first|Secret/);
+      // The app has no mind: it is named, and it never says we or I.
+      expect(text).not.toMatch(/\b(we|us|our|I|I'm|I've)\b/);
     }
   });
 
@@ -46,27 +48,61 @@ describe('comments on tasks', () => {
     const { rescue: saved } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
     await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
     expect(read(l, 'KET-2')).toEqual([
-      '@Ben, could "Print brochures" be done in 2 working days less? Another task is running late, and this would help us still make 15 January 2027.\nPlease answer in the Still On panel on this task. Nothing changes until everybody has agreed.',
-      '@Ben, here is a friendly reminder: could "Print brochures" be done in 2 working days less? Another task is running late, and this would help us still make 15 January 2027.\nPlease answer in the Still On panel on this task. Nothing changes until everybody has agreed.',
-      'Everybody agreed, so Still On has updated this task. 15 January 2027 is still on.\nStart date: 7 January 2027 → 11 January 2027\nBen agreed to change this task. You can see the whole plan in Still On.',
-      'The change that Still On had saved was undone, so this task is back to how it was.\nStart date: 11 January 2027 → 7 January 2027',
+      '@Ben, Bo is asking through Still On: could you do "Print brochures" in 2 working days less? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nAnswer in the Still On panel on this task. Nothing changes until everyone has said yes.',
+      '@Ben, this is a friendly reminder. Bo is asking through Still On: could you do "Print brochures" in 2 working days less? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nAnswer in the Still On panel on this task. Nothing changes until everyone has said yes.',
+      'Everyone said yes, so Still On has updated this task. 15 January 2027 is still on.\nStart date: 7 January 2027 → 11 January 2027\nBen said yes to this change. You can see the whole plan in Still On.',
+      'Still On has undone the change it saved here, so this task is back to how it was.\nStart date: 11 January 2027 → 7 January 2027',
     ]);
-    expect(read(l, 'KET-1')[0]).toBe('Everybody agreed, so Still On has updated this task. 15 January 2027 is still on.\nDue date: 6 January 2027 → 8 January 2027\nThis task moved because another part of the plan changed. You can see the whole plan in Still On.');
+    expect(read(l, 'KET-1')[0]).toBe('Everyone said yes, so Still On has updated this task. 15 January 2027 is still on.\nDue date: 6 January 2027 → 8 January 2027\nIt moved because another part of the plan changed. You can see the whole plan in Still On.');
     l.jira.get('KET-1').due = '2027-01-08';
     await onIssueChange(l.world('app'), { issue: { key: 'KET-1', fields: { project: { key: 'KET' } } }, changelog: { items: [{ field: 'duedate' }] } });
-    expect(read(l, 'KET-1').at(-1)).toBe('Still On noticed that this task is 2 working days late. Its end date in Jira moved from 6 January 2027 to 8 January 2027. That puts 15 January 2027 at risk.\nOpen Still On to see how you can still make it.');
+    expect(read(l, 'KET-1').at(-1)).toBe('Still On noticed that this task is 2 working days late. Its end date in Jira moved from 6 January 2027 to 8 January 2027. That puts 15 January 2027 at risk.\nOpen Still On to see whether you can still make it, and how.');
+  });
+
+  it('ask in the owner\'s own words when those are about this task only', async () => {
+    const asked = async (how: string, extra: object = {}) => {
+      const l = await launch();
+      await ok('forgetOption', l.as('ben'), { task: 'KET-2', option: l.options.print.id });
+      await ok('recordOption', l.as('ben'), { task: 'KET-2', change: { kind: 'shorten', task: 'KET-2', days: 2 }, hurt: 1, loses: 'Glossy paper', how, ...extra });
+      await asking(l);
+      return read(l, 'KET-2')[0]!;
+    };
+    expect(await asked('Print on thinner paper.')).toBe('@Ben, Bo is asking through Still On: could you print on thinner paper? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nAnswer in the Still On panel on this task. Nothing changes until everyone has said yes.');
+    // Not a request, or something that is nobody's business here: another task, a price, a reason.
+    for (const how of ['Thinner paper', 'Print while KET-3 waits', 'Print before we pack the boxes', 'Pay 400 euros for a night shift', 'Pay €400 for a night shift', 'Skip proofs because the merger comes first', 'Print it. Ask Cara why']) {
+      expect(await asked(how), how).toContain('could you do "Print brochures" in 2 working days less?');
+    }
+  });
+
+  it('say only what they know about who asks and what is late', async () => {
+    // Ben has the late task himself, and asks himself: nobody else needs to be named.
+    const l = await launch(({ jira }) => { jira.project('OPS').task('OPS-1', { summary: 'Clear customs', assignee: 'cara', start: '2027-01-04', due: '2027-01-06' }); jira.links.push({ id: '91', blocker: 'OPS-1', blocked: 'KET-2' }); });
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    await asking(l, { task: 'OPS-1', days: 2 });
+    // Readers of this task may not know that it waits for something in another project.
+    expect(read(l, 'KET-2')[0]).toContain('Another task is running late, and your yes');
+    const own = await launch();
+    const { result } = await ok('tryslip', own.as('ben'), { plan: own.plan, slip: { task: 'KET-2', days: 2 } });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    await ok('startRescue', own.as('ben'), { plan: own.plan, slip: { task: 'KET-2', days: 2 }, repair: result.repairs.find((r) => r.options.includes(own.options.print.id))!.id });
+    expect(read(own, 'KET-2')[0]).toContain('@Ben, here is a question from Still On: could you do "Print brochures" in 2 working days less? This task is running late, and your yes');
+    // Without a name the question still goes out.
+    const nameless = await launch();
+    nameless.jira.people.delete('boss');
+    await asking(nameless);
+    expect(read(nameless, 'KET-2')[0]).toContain('@Ben, here is a question from Still On: could you');
   });
 
   it('are not written for somebody who may not comment there, and the history says so', async () => {
     const l = await launch(({ jira }) => { jira.projects.get('KET')!.cant.set('boss', new Set(['ADD_COMMENTS'])); });
     const rescue = await asking(l);
     expect(read(l, 'KET-2')).toEqual([]);
-    expect(rescue.log.at(-1)!.text).toBe('There is no comment on KET-2, because the person who started this may not comment there. The question is in the Still On panel on the task.');
+    expect(rescue.log.at(-1)!.text).toBe('Still On wrote no comment on KET-2, because whoever started this may not comment there. The question is in the Still On panel on the task.');
     expect((await ok('readTask', l.as('ben'), { task: 'KET-2' })).question).not.toBeNull();
     const all = await allAgree(l, rescue);
     const { rescue: saved } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
     await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
     expect(l.jira.writes().filter((w) => w.path.endsWith('/comment'))).toEqual([]);
-    expect(saved.log.map((e) => e.text)).toContain('There is no comment on KET-1, KET-2, because the person who saved may not comment there.');
+    expect(saved.log.map((e) => e.text)).toContain('Still On wrote no comment on KET-1, KET-2, because the person who saved may not comment there.');
   });
 });

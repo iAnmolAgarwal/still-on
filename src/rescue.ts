@@ -101,8 +101,8 @@ export function recalculate(record: RescueRecord, view: View, plan: Plan, at: st
   const names = namesFrom(plan);
   const log = [...record.log];
   const unchanged = chosen && record.chosen && sameSet(chosen.options, record.chosen.options);
-  if (result.kind === 'on-track') log.push({ at, who: 'plan-b', text: 'The date holds without any change now.' });
-  else if (!chosen) log.push({ at, who: 'plan-b', text: `No plan makes the date any more. The earliest date possible is ${result.kind === 'impossible' ? result.earliest : 'unknown'}.` });
+  if (result.kind === 'on-track') log.push({ at, who: 'plan-b', text: 'Your date holds now without any change.' });
+  else if (!chosen) log.push({ at, who: 'plan-b', text: `With what people have offered, no plan makes your date any more.${result.kind === 'impossible' ? ` The earliest you can finish is ${result.earliest}.` : ''}` });
   else if (!unchanged) {
     const about = everyOption(record).filter((o) => chosen.options.includes(o.id));
     log.push({ at, who: 'plan-b', tasks: about.flatMap((o) => tasksIn(o.change)), text: `The best plan is now: ${about.map((o) => optionText(o, names)).join('; ')}.` });

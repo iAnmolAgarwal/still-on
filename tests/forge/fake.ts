@@ -146,7 +146,8 @@ export class FakeJira {
     }
     const at = url.pathname.replace('/rest/api/3/', '');
     if (at === 'field') return ok([{ id: 'duedate', name: 'Due date', custom: false, schema: { type: 'date' } }, { id: 'customfield_10999', name: 'Start date', custom: true, scope: { type: 'PROJECT' }, schema: { type: 'date' } }, { id: START, name: 'Startdatum', untranslatedName: 'Start date', custom: true, schema: { type: 'date' } }]);
-    if (at === 'myself') return ok({ accountId: who, timeZone: 'Europe/Berlin' });
+    if (at === 'myself') return ok({ accountId: who, timeZone: 'Europe/Berlin', displayName: this.people.get(who) });
+    if (at === 'user') { const id = url.searchParams.get('accountId')!; return this.people.has(id) ? ok({ accountId: id, displayName: this.people.get(id) }) : no(404); }
     if (at === 'status') return ok(Object.values(STATUS).map((s) => ({ id: s.id, name: s.name, statusCategory: { key: s.key } })));
     if (at === 'issueLinkType') return this.linking ? ok({ issueLinkTypes: [{ id: '10003', name: 'Relates', inward: 'relates to', outward: 'relates to' }, { id: '10000', name: 'Blocks', inward: 'is blocked by', outward: 'blocks' }] }) : no(404, ['Issue linking is currently disabled.']);
     if (at === 'mypermissions') {

@@ -7,25 +7,25 @@ import { path, type Caller } from './ports';
 import type { RescueRecord } from './records';
 import { agreements, everyOption, slipText } from './rescue';
 import { JiraRefused } from './trouble';
-import { changeText, clean, editText, escapeHtml, optionText, type Names } from './words';
+import { changeText, clean, editText, escapeHtml, longDay, longDays, optionText, type Names } from './words';
 
-const list = (lines: string[]) => (lines.length ? `<ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>` : '<p>None.</p>');
+const list = (lines: string[]) => (lines.length ? `<ul>${lines.map((l) => `<li>${escapeHtml(longDays(l))}</li>`).join('')}</ul>` : '<p>None.</p>');
 
 export function pageBody(record: RescueRecord, plan: Plan, names: Names): string {
   const every = everyOption(record);
   const chosen = every.filter((o) => record.chosen?.options.includes(o.id));
   const refused = record.answers.flatMap((a) => (a.verdict === 'no' ? [`${names.person(a.person)} said no to "${changeText(every.find((o) => o.id === a.option)!.change, names)}": ${clean(a.reason)}`] : []));
   return [
-    `<p>${escapeHtml(`${slipText(record.slip, names)}. The date to keep was ${plan.goal.date}.`)}</p>`,
-    '<h2>What was agreed, and by whom</h2>', list(agreements(record, names)),
+    `<p>${escapeHtml(`${longDays(slipText(record.slip, names))}. The date to keep is ${longDay(plan.goal.date)}.`)}</p>`,
+    '<h2>Who agreed to what</h2>', list(agreements(record, names)),
     '<h2>What it costs</h2>', list(chosen.map((o) => `${optionText(o, names)}: ${clean(o.loses) || 'nothing written down'}${o.money === undefined ? '' : ` (${[o.money, plan.currency].filter((x) => x !== undefined).join(' ')})`}`)),
-    '<h2>What was turned down</h2>', list(refused),
+    '<h2>What people said no to</h2>', list(refused),
     '<h2>What changed in Jira</h2>', list(record.edits.map((e) => `${names.task(e.task)}: ${editText(e, names)}`)),
     '<h2>How it went</h2>', list(record.log.map((l) => `${l.at.slice(0, 16).replace('T', ' ')} UTC, ${l.who === 'plan-b' ? 'Still On' : names.person(l.who)}: ${clean(l.text, 400)}`)),
   ].join('');
 }
 
-const why = (reason: string) => ({ why: `No page was written in Confluence, because ${reason}. The history in Still On is the record.` });
+const why = (reason: string) => ({ why: `There is no page in Confluence, because ${reason}. You can read the whole history in Still On.` });
 const NO_CONFLUENCE = why("it isn't connected to Still On, or you can't add pages there");
 
 /** Every task the page would name. */

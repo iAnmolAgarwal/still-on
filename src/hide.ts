@@ -7,7 +7,7 @@ import type { Change, LateGoal, Option, Plan, Repair, RepairResult, Schedule, Ta
 import type { RescueRecord } from './records';
 import type { View } from './plan';
 
-export const INCOMPLETE = "This picture is incomplete. Part of this plan is somewhere you can't see in Jira.";
+export const INCOMPLETE = "Your picture is incomplete. Part of this plan is somewhere in Jira you can't see.";
 const HIDDEN_PLAN = "A plan in a project you can't open";
 
 export const tasksIn = (change: Change): TaskId[] => (change.kind === 'overlap' ? [change.task, change.before] : [change.task]);

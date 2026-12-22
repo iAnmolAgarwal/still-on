@@ -26,8 +26,8 @@ export function tidyPlan(loose: LoosePlan): { plan: Plan; notes: PlanNote[] } {
     if (start === null && end === null) {
       undated.set(t.id, t);
       if (t.status !== 'done') {
-        const needed = inGoal.has(t.id) ? ' The goal needs it, so the answer is only as good as this gap.' : '';
-        notes.push({ task: t.id, code: 'no-dates', text: `${t.id} has no dates, so it is left out.${needed}` });
+        const needed = inGoal.has(t.id) ? ' Your date depends on it, so give it dates to get an answer you can trust.' : '';
+        notes.push({ task: t.id, code: 'no-dates', text: `${t.id} has no dates, so Still On leaves it out.${needed}` });
       }
       continue;
     }
@@ -35,7 +35,7 @@ export function tidyPlan(loose: LoosePlan): { plan: Plan; notes: PlanNote[] } {
       notes.push({ task: t.id, code: 'one-date', text: `${t.id} has only ${start === null ? 'an end' : 'a start'} date, so it counts as a one-day task.` });
       start = end = (start ?? end)!;
     } else if (end < start) {
-      notes.push({ task: t.id, code: 'swapped-dates', text: `${t.id} ends before it starts. The two dates are read the other way round.` });
+      notes.push({ task: t.id, code: 'swapped-dates', text: `${t.id} ends before it starts. Still On reads the two dates the other way round.` });
       [start, end] = [end, start];
     }
     tasks.push({ ...t, start, end });
@@ -58,7 +58,7 @@ export function tidyPlan(loose: LoosePlan): { plan: Plan; notes: PlanNote[] } {
   const dated = new Map(tasks.map((t) => [t.id, t]));
   for (const t of tasks) {
     t.blockedBy = through(t.blockedBy, (id) => {
-      if (t.status !== 'done') notes.push({ task: t.id, code: 'outside-link', text: `${t.id} waits for ${id}, which is not in this plan. That link is not checked.` });
+      if (t.status !== 'done') notes.push({ task: t.id, code: 'outside-link', text: `${t.id} waits for ${id}, which isn't in your plan. Still On can't check that link.` });
     });
     for (const id of t.blockedBy) {
       const b = dated.get(id)!;

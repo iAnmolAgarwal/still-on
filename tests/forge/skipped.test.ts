@@ -72,7 +72,7 @@ describe('after a task was skipped', () => {
   it('does not offer to cut a link that is not in Jira', async () => {
     const l = await savedWithSkip();
     const why = await problem('recordOption', l.as('anna'), { task: 'KET-4', change: { kind: 'overlap', task: 'KET-4', before: 'KET-2' }, hurt: 2, loses: '' });
-    expect(why.text).toContain('through a task that is skipped');
+    expect(why.text).toContain('through a skipped task');
   });
 
   it('gives the waiting back on undo', async () => {

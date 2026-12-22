@@ -24,7 +24,7 @@ const wholeDays = (value: unknown, what: string) => {
 export function slipIn(value: unknown, plan: Plan): Slip {
   if (!isObject(value)) throw bad('Say which task is late and by how many working days.');
   const task = plan.tasks.find((t) => t.id === value.task);
-  if (!task) throw bad('That task is not in this plan, or it has no dates.');
+  if (!task) throw bad('That task isn\'t in your plan, or it has no dates.');
   if (task.status === 'done') throw bad(`${task.id} is already done, so it can't be late.`);
   if (value.days === 0) return { task: task.id, days: 0 };
   return { task: task.id, days: wholeDays(value.days, 'The delay'), ...(value.reason ? { reason: clean(value.reason) } : {}) };
@@ -33,13 +33,13 @@ export function changeIn(value: unknown, plan: Plan): Change {
   if (!isObject(value)) throw bad('Say what could change.');
   const find = (id: unknown) => plan.tasks.find((t) => t.id === id);
   const task = find(value.task);
-  if (!task) throw bad('That task is not in this plan, or it has no dates.');
+  if (!task) throw bad('That task isn\'t in your plan, or it has no dates.');
   switch (value.kind) {
     case 'shorten': case 'later': return { kind: value.kind, task: task.id, days: wholeDays(value.days, 'The number of days') };
     case 'skip': return { kind: 'skip', task: task.id };
     case 'handover': {
       const to = plan.people.find((p) => p.id === value.to);
-      if (!to) throw bad('Choose somebody who already has a task in this plan.');
+      if (!to) throw bad('Choose somebody who already has a task in your plan.');
       if (to.id === task.owner) throw bad(`${to.name} already has this task.`);
       return { kind: 'handover', task: task.id, to: to.id };
     }
@@ -72,7 +72,7 @@ export function optionIn(value: unknown, plan: Plan, writer: string): Omit<Optio
 export function answerIn(value: unknown, options: Option[], conditions: Option[], plan: Plan, caller: Caller, plays: boolean): Answer {
   if (!isObject(value)) throw bad('Say yes, no, or what you can offer instead.');
   const option = options.find((o) => o.id === value.option);
-  if (!option) throw bad('That question is no longer being asked. Reload to see the current one.');
+  if (!option) throw bad('Nobody is asking you that any more. Reload to see the current question.');
   const person = String(value.person ?? '');
   if (!option.ask.includes(person)) throw stop('not-allowed', "Only the people who are asked can answer this question.");
   if (person.startsWith('demo:') ? !plays : person !== caller.person) throw stop('not-allowed', 'You can only answer for yourself.');
@@ -82,7 +82,7 @@ export function answerIn(value: unknown, options: Option[], conditions: Option[]
   if (value.verdict !== 'counter') throw bad('Say yes, no, or what you can offer instead.');
   const offer = isObject(value.offer) ? value.offer : {};
   const onlyWith = Array.isArray(offer.onlyWith) ? offer.onlyWith.map(String) : [];
-  if (onlyWith.some((id) => !conditions.some((o) => o.id === id) || id === option.id)) throw bad('The condition has to be one of the other changes in this rescue.');
+  if (onlyWith.some((id) => !conditions.some((o) => o.id === id) || id === option.id)) throw bad('Your condition has to be one of the other changes in this plan.');
   const wanted = optionIn(offer, plan, person);
   return {
     ...base, verdict: 'counter', ...(value.reason ? { reason: clean(value.reason) } : {}),

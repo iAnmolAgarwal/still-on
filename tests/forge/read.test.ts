@@ -24,7 +24,7 @@ describe('reading a plan from Jira', () => {
     const s = seed();
     s.jira.issues.forEach((i) => { i.start = null; });
     const setup = await ok('setup', s.as('boss'), {});
-    expect(setup.missing.map((m) => m.text).join(' ')).toContain('No task has a start date');
+    expect(setup.missing.map((m) => m.text).join(' ')).toContain('None of your tasks has a start date');
     const plan = await ok('createPlan', s.as('boss'), { title: 'Launch', date: '2027-01-15' });
     expect(plan.tasks.find((t) => t.id === 'KET-2')).toMatchObject({ start: '2027-01-12', end: '2027-01-12' });
   });

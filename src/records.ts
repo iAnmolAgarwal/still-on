@@ -146,7 +146,7 @@ export async function writeRescue(store: Store, record: RescueRecord, at: number
   const written = record.written ?? [];
   const old = written.filter((w) => w.version <= record.version - 2 && at - w.at > KEEP_VERSIONS);
   const next = { ...record, written: [...written.filter((w) => !old.includes(w)), { version: record.version, at }] };
-  if (new TextEncoder().encode(JSON.stringify(next)).length > MOST_BYTES - (finishing ? 0 : TO_FINISH)) throw stop('too-big', "This rescue has grown too large to store, so nothing was changed. Drop it, make the plan's search narrower, and start again.");
+  if (new TextEncoder().encode(JSON.stringify(next)).length > MOST_BYTES - (finishing ? 0 : TO_FINISH)) throw stop('too-big', "This has grown too large for Still On to store, so nothing was changed. Drop it, make your plan's search narrower, and start again.");
   if (!(await store.claim(rescueKey(record.id, record.version), next))) return null;
   await store.set(headKey(record.id), record.version);
   if (old.length) await store.remove(old.map((w) => rescueKey(record.id, w.version)));

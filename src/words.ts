@@ -41,16 +41,37 @@ export const longDay = (day: string) => new Intl.DateTimeFormat('en-GB', { day: 
 export const longDays = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, longDay);
 export const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
-/** The change as a question on its own task. Everybody who sees the task reads it, so it names no other task. */
-export function questionText({ change }: Option, names: Names): string {
+const A_REQUEST = /^(add|ask|book|borrow|bring|buy|cancel|combine|cut|deliver|do|drop|finish|get|give|hand|hire|keep|leave|make|merge|move|order|outsource|pack|pay|postpone|prepare|print|reduce|rent|replace|reuse|run|send|share|ship|shorten|simplify|skip|split|start|swap|take|test|use|work|write) /i;
+/**
+ * The owner's own words, "Send the kettles by express van", if they can stand in a comment: a request, and nothing
+ * about another task, a price or a reason. Whoever opens the task can read them in Still On already.
+ */
+function ownWords({ change, how, source }: Option, plan: Pick<Plan, 'tasks'>): string | null {
+  const text = clean(how).replace(/\.$/, '');
+  if (source !== 'recorded' || !['shorten', 'skip'].includes(change.kind) || !A_REQUEST.test(text)) return null;
+  const others = plan.tasks.filter((t) => t.id !== change.task).map((t) => clean(t.title).toLowerCase());
+  const more = /[.?!:;"\p{Sc}]|\b[A-Z][A-Z0-9_]+-\d+\b|\b(eur|usd|gbp|inr|euros?|dollars?|pounds?|rupees?|because|since|while|before|after|until|if|so)\b/iu;
+  return more.test(text) || others.some((t) => t && text.toLowerCase().includes(t)) ? null : text.charAt(0).toLowerCase() + text.slice(1);
+}
+/** The change as a question to `who`, on its own task. Everybody who sees the task reads it, so it names no other task. */
+export function questionText(option: Option, plan: Plan, who: PersonId[], names: Names): string {
+  const { change } = option;
   const task = names.title(change.task);
+  const own = ownWords(option, plan);
+  if (own) return `could you ${own}?`;
   switch (change.kind) {
-    case 'shorten': return `could ${task} be done in ${daysText(change.days)} less?`;
-    case 'skip': return `could we skip ${task} this time?`;
-    case 'handover': return `could ${names.person(change.to)} take over ${task}?`;
+    case 'shorten': return `could you do ${task} in ${daysText(change.days)} less?`;
+    case 'skip': return `could you skip ${task} this time?`;
+    case 'handover': return who.every((p) => p === change.to) ? `could you take over ${task}?` : `could ${names.person(change.to)} take over ${task}?`;
     case 'overlap': return `could ${task} start before the work it waits for is finished?`;
-    case 'later': return `could ${task} wait ${daysText(change.days)}?`;
+    case 'later': return `could you do ${task} ${daysText(change.days)} later?`;
   }
+}
+/** Whether `task` waits for `other`, directly or through tasks in between. */
+export function waitsFor(plan: Pick<Plan, 'tasks'>, task: TaskId, other: TaskId): boolean {
+  const seen = new Set<TaskId>();
+  const visit = (id: TaskId): boolean => !!plan.tasks.find((t) => t.id === id)?.blockedBy.some((b) => b === other || (!seen.has(b) && !!seen.add(b) && visit(b)));
+  return visit(task);
 }
 
 const FIELD = { start: 'Start date', end: 'Due date', owner: 'Assignee', skip: 'Skipped', link: 'Waits for' } as const;

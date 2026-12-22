@@ -32,7 +32,7 @@ describe('saving', () => {
     expect(l.jira.get('KET-2')).toMatchObject({ start: '2027-01-11', due: '2027-01-12' });
     expect(l.jira.get('KET-3')).toMatchObject({ start: '2027-01-13', due: '2027-01-14' });
     expect(edits.map((e) => `${e.task} ${e.field}`)).toEqual(['KET-1 end', 'KET-2 start']);
-    expect(l.jira.comments('KET-2').at(-1)).toContain('Ben agreed to change this task.');
+    expect(l.jira.comments('KET-2').at(-1)).toContain('Ben said yes to this change.');
     expect(l.jira.comments('KET-1').at(-1)).toContain('Due date: 6 January 2027 → 8 January 2027');
     expect(l.jira.comments('KET-3')).toHaveLength(0);
     expect(l.jira.pages).toMatchObject([{ spaceId: '56' }]);
@@ -44,7 +44,7 @@ describe('saving', () => {
   it('does not save before everybody has agreed', async () => {
     const l = await launch();
     const rescue = await asking(l);
-    expect((await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version })).text).toBe('Not everybody has agreed yet. Still to answer: Ben.');
+    expect((await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version })).text).toBe('You can\'t save yet, because you\'re still waiting for Ben.');
   });
 
   it('writes no page where people outside the project could read it, and says so', async () => {
@@ -52,7 +52,7 @@ describe('saving', () => {
     const { rescue, note } = await ok('save', l.as('boss'), asked);
     expect(l.jira.pages).toEqual([]);
     expect(rescue.record!.pageUrl).toBeUndefined();
-    expect(note).toBe("No page was written in Confluence, because you can't see a space there with this project's key, KET. The history in Still On is the record.");
+    expect(note).toBe("There is no page in Confluence, because you can't see a space there with this project's key, KET. You can read the whole history in Still On.");
     expect(rescue.log.at(-1)!.text).toBe(note);
   });
 
@@ -152,7 +152,7 @@ describe('a save that fails halfway', () => {
     l.jira.fail((r) => isPut()(r) && ++n >= nth, { status: 400, body: { errors: { duedate: 'A rule in this project forbids it.' } } }, 1);
     const why = await problem('save', l.as('boss'), asked);
     expect(why.text).toContain('A rule in this project forbids it.');
-    expect(why.text).toContain('Everything Still On had already changed was put back.');
+    expect(why.text).toContain('Still On has put back everything it had already changed.');
     expect(l.jira.snapshot()).toEqual(start);
     expect(l.jira.comments('KET-1')).toEqual([]);
     const { rescue } = await ok('readPlan', l.as('boss'), { plan: l.plan });
@@ -176,7 +176,7 @@ describe('a save that fails halfway', () => {
     const why = await problem('save', l.as('boss'), asked);
     l.jira.heal();
     expect('left' in why && [...new Set(why.left!.map((e) => e.task))]).toEqual([first]);
-    expect(why.text).toContain(`could not put everything back. Please check: ${first}`);
+    expect(why.text).toContain(`couldn't put everything back. Please check: ${first}`);
     expect(l.jira.snapshot()).not.toEqual(start);
     return { l, start, first, rescue: (await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue! };
   };

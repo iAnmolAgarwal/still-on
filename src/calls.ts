@@ -17,7 +17,7 @@ import {
 import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
 import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
-import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, questionText, say } from './words';
+import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, questionText, waitsFor, say } from './words';
 import { checkPermissions, conflictText, putBack, undoAll, writeAll } from './write';
 
 type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Api[C]['reply']>;
@@ -25,7 +25,7 @@ type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Api[C]['r
 const UNDO_DAYS = 7;
 /** A save is over after 25 seconds at the latest, so one that is still marked busy after this has died. */
 const DEAD_AFTER = 60_000;
-const THROUGH_SKIPPED = 'This task waits for the other one only through a task that is skipped, so there is no link between them to cut. Link the two tasks in Jira first.';
+const THROUGH_SKIPPED = 'Your task only waits for the other one through a skipped task, so there is no link you could cut. Link the two tasks in Jira first.';
 const HALFWAY = 'The last save stopped halfway. Save again to finish it, and after that you can undo it.';
 
 const incompleteNote = (view: View) => (view.incomplete ? { incomplete: INCOMPLETE } : {});
@@ -71,11 +71,11 @@ const setup: Handler<'setup'> = async (caller) => {
   const undated = open.tasks.filter((t) => !datesOf(t)).length;
   const total = open.tasks.length;
   if (!records.length) {
-    if (!total) missing.push({ text: 'This project has no open tasks yet. Add the sample launch to try Still On, or create tasks with dates.' });
-    else if (undated === total) missing.push({ text: 'No open task has a due date yet. Still On needs dates to see what is late.', action: 'add-dates' });
+    if (!total) missing.push({ text: 'Your project has no open tasks yet. Add the sample launch to try Still On, or create tasks with dates.' });
+    else if (undated === total) missing.push({ text: 'None of your open tasks has a due date yet. Give them dates, so Still On can see what is late.', action: 'add-dates' });
     else {
-      if (undated) missing.push({ text: `${undated} of ${total}${open.more ? '+' : ''} open tasks have no due date. Still On leaves those out.`, action: 'add-dates' });
-      if (!open.tasks.some((t) => t.start)) missing.push({ text: 'No task has a start date, so Still On counts each one as a single day.', action: 'add-dates' });
+      if (undated) missing.push({ text: `${undated} of your ${total}${open.more ? '+' : ''} open tasks have no due date, so Still On leaves them out.`, action: 'add-dates' });
+      if (!open.tasks.some((t) => t.start)) missing.push({ text: 'None of your tasks has a start date, so each one counts as a single day.', action: 'add-dates' });
       missing.push({ text: 'Pick the date you have to make.', action: 'pick-date' });
     }
   }
@@ -109,7 +109,7 @@ const createPlan: Handler<'createPlan'> = async (caller, asked) => {
   const goalTask = asked.goalTask ? textIn(asked.goalTask, 'the goal task', 40).toUpperCase() : null;
   const jql = asked.jql ? textIn(asked.jql, 'the search', 10_000) : wholeProject(key);
   // It would find other tasks for every person, so two people would argue about two different plans.
-  if (/currentUser\s*\(/i.test(jql)) throw stop('bad-input', 'This search uses currentUser(), which means something else for each person. Name the people instead.');
+  if (/currentUser\s*\(/i.test(jql)) throw stop('bad-input', 'Your search uses currentUser(), which means something else for each person. Name the people instead.');
   const picked = pickedKeys(jql);
   if (picked && picked.length > 500) throw stop('too-big', 'Choose at most 500 tasks.');
   const { store } = caller.world;
@@ -142,7 +142,7 @@ const createPlan: Handler<'createPlan'> = async (caller, asked) => {
   };
   const view = await look(caller, record);
   const plan = toPlan(view);
-  if (!plan.goal.needs.length) throw stop('bad-input', picked ? 'None of the tasks you chose is open and has a date. Give them due dates first.' : 'None of the tasks found has a due date on or before that date, so there is nothing to watch over. Give the tasks due dates, or pick a later date.');
+  if (!plan.goal.needs.length) throw stop('bad-input', picked ? 'None of the tasks you chose is open and has a date. Give them due dates first.' : 'None of the tasks found is due on or before that date, so Still On has nothing to watch. Give your tasks due dates, or pick a later date.');
   await writePlanRecord(store, view.record);
   await addTo(store, plansIn(key), record.id);
   await watchProjects(caller, view);
@@ -193,7 +193,7 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   const slips = allSlips(view, slip);
   const [options, quiet] = await Promise.all([optionsFor(caller, view, plan, slips), mayNotComment(caller, [...view.tasks.values()].filter((t) => t.status !== 'done'))]);
   const result = inWords(view, () => solve(plan, slips, options, []));
-  if (result.kind === 'on-track') throw stop('bad-input', 'The date still holds with this delay, so there is nothing to ask anybody.');
+  if (result.kind === 'on-track') throw stop('bad-input', 'Your date still holds with this delay, so you don\'t have to ask anybody.');
   const chosen = result.kind === 'plans' ? result.repairs.find((r) => r.id === asked.repair) : undefined;
 
   const running = view.rescue;
@@ -239,11 +239,11 @@ async function askPeople(caller: Caller, plan: Plan, record: RescueRecord): Prom
   // Marked as asked before posting: after a crash a comment can be missing, but never be there twice.
   const now = caller.world.now();
   const quiet = [...new Set(open.map((o) => o.change.task))].filter((k) => record.quiet?.includes(k));
-  const log = quiet.length ? [...record.log, { at: now.toISOString(), who: 'plan-b' as const, tasks: quiet, text: `There is no comment on ${quiet.join(', ')}, because the person who started this may not comment there. The question is in the Still On panel on the task.` }] : record.log;
+  const log = quiet.length ? [...record.log, { at: now.toISOString(), who: 'plan-b' as const, tasks: quiet, text: `Still On wrote no comment on ${quiet.join(', ')}, because whoever started this may not comment there. The question is in the Still On panel on the task.` }] : record.log;
   const next = { ...record, log, asked: [...record.asked, ...open.map((o) => o.id)], nudgedAt: now.getTime(), version: record.version + 1 };
-  const written = await writeRescue(caller.world.store, next, next.nudgedAt, true);
+  const [written, asker] = await Promise.all([writeRescue(caller.world.store, next, next.nudgedAt, true), askerOf(caller, plan, record)]);
   if (!written) return (await readRescue(caller.world.store, record.id))!;
-  await postQuestions(caller, plan, record, open, '');
+  await postQuestions(caller, plan, record, open, asker);
   return written;
 }
 
@@ -254,17 +254,30 @@ async function mayNotComment(caller: Caller, tasks: (Seen | undefined)[]): Promi
 }
 
 /** Everybody who can open the task reads these, so they say nothing about other tasks. The rest is in Still On, which knows who may see what. */
-async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, options: Option[], lead: string) {
+async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, options: Option[], asker: string | null, again = false) {
   const names = namesFrom(plan);
   const waiting = waitingFor(record);
+  const place = (task: TaskId) => plan.tasks.find((t) => t.id === task)?.project;
   await few(options.filter((o) => !record.quiet?.includes(o.change.task)), async (option) => {
-    const who = waiting.filter((w) => w.option === option.id).map((w) => w.person).flatMap((p, i) => [...(i ? [say(', ')] : []), mention(p, names.person(p))]);
-    const late = record.slip.task === option.change.task ? 'It is' : 'Another task is';
-    await comment(caller, option.change.task, `ask:${record.id}:${option.id}`, doc(
-      [...who, say(`, ${lead}${questionText(option, names)} ${late} running late, and this would help us still make ${longDay(plan.goal.date)}.`)],
-      [say('Please answer in the Still On panel on this task. Nothing changes until everybody has agreed.')],
+    const { task } = option.change;
+    const who = waiting.filter((w) => w.option === option.id).map((w) => w.person);
+    // Nobody is told that they ask themselves.
+    const by = asker && !who.includes(record.startedBy) ? asker : null;
+    const lead = by ? `${again ? ', this is a friendly reminder. ' : ', '}${by} is asking through Still On: ` : again ? ', this is a friendly reminder from Still On: ' : ', here is a question from Still On: ';
+    // Readers of this task may not know that it waits for something in another project.
+    const late = record.slip.task === task ? 'This task is' : waitsFor(plan, task, record.slip.task) && place(task) === place(record.slip.task) ? 'A task before yours is' : 'Another task is';
+    await comment(caller, task, `ask:${record.id}:${option.id}`, doc(
+      [...who.flatMap((p, i) => [...(i ? [say(', ')] : []), mention(p, names.person(p))]), say(`${lead}${questionText(option, plan, who, names)} ${late} running late, and your yes would help keep the date, ${longDay(plan.goal.date)}.`)],
+      [say('Answer in the Still On panel on this task. Nothing changes until everyone has said yes.')],
     )).catch(() => undefined);
   });
+}
+/** The name of whoever started this. A question can go out much later, when somebody else's answer changes the plan. */
+async function askerOf(caller: Caller, plan: Plan, { startedBy }: RescueRecord): Promise<string | null> {
+  const known = plan.people.find((p) => p.id === startedBy)?.name;
+  if (known && known !== 'Someone') return clean(known, 60);
+  const user = await (startedBy === caller.person ? ask(caller, 'user', 'GET', path`/rest/api/3/myself`) : ask(caller, 'app', 'GET', path`/rest/api/3/user?accountId=${startedBy}`)).catch(() => null);
+  return clean(user?.displayName, 60) || null;
 }
 
 const HOUR = 3_600_000;
@@ -273,7 +286,7 @@ const remind: Handler<'remind'> = async (caller, asked) => {
   checkVersion();
   if (!view.may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to remind people.');
   if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to remind people.`);
-  if (stored.stage !== 'asking') throw stop('bad-input', 'Nobody still has to answer.');
+  if (stored.stage !== 'asking') throw stop('bad-input', 'You\'re not waiting for an answer from anybody.');
   const now = caller.world.now().getTime();
   const plan = toPlan(view);
   const record = inWords(view, () => upToDate(stored, view, plan, new Date(now).toISOString()));
@@ -287,8 +300,9 @@ const remind: Handler<'remind'> = async (caller, asked) => {
   // Written first, so two people pressing the button at once send one reminder.
   const next = await advance(caller, view, { ...record, asked: [...new Set([...record.asked, ...open.map((o) => o.id)])], nudgedAt: now, log: [...record.log, { at: new Date(now).toISOString(), who: caller.person, tasks: open.flatMap((o) => tasksIn(o.change)), text: `Reminded ${people.join(', ')}.` }] });
   const known = (o: Option) => record.asked.includes(o.id);
-  await postQuestions(caller, plan, next, open.filter(known), 'here is a friendly reminder: ');
-  await postQuestions(caller, plan, next, open.filter((o) => !known(o)), '');
+  const asker = await askerOf(caller, plan, record);
+  await postQuestions(caller, plan, next, open.filter(known), asker, true);
+  await postQuestions(caller, plan, next, open.filter((o) => !known(o)), asker);
   return hider(view, everyOption(next)).rescue(next);
 };
 
@@ -309,10 +323,10 @@ async function hasComment(caller: Caller, task: TaskId, tag: string): Promise<bo
 
 async function openRescue(caller: Caller, id: unknown, version: unknown, door: 'plan' | 'question' = 'plan') {
   const record = await readRescue(caller.world.store, id);
-  if (!record) throw stop('not-found', "Still On can't find that rescue.");
+  if (!record) throw stop('not-found', "Still On can't find that question, or you don't have access to it.");
   const view = await openPlan(caller, record.plan, record);
   const isAsked = askedOptions(record).some((o) => o.ask.includes(caller.person));
-  if (!view.inside && !(door === 'question' && isAsked)) throw stop('not-found', "Still On can't find that rescue.");
+  if (!view.inside && !(door === 'question' && isAsked)) throw stop('not-found', "Still On can't find that question, or you don't have access to it.");
   const show = hider(view, everyOption(record));
   const busy = record.busy && caller.world.now().getTime() - record.busy.at < DEAD_AFTER;
   return {
@@ -360,9 +374,9 @@ const answer: Handler<'answer'> = async (caller, asked) => {
   const before = record.answers.find((a) => a.option === given.option && a.person === given.person);
   const repeated = before && before.verdict === given.verdict && given.verdict !== 'counter' && (given.verdict === 'yes' || (before as { reason: string }).reason === given.reason);
   if (!repeated) checkVersion();
-  if (busy) throw stop('bad-input', 'The agreed changes are being saved right now, so answers are closed.');
+  if (busy) throw stop('bad-input', 'The agreed plan is being saved right now, so you can\'t answer any more.');
   if (record.busy) throw stop('bad-input', HALFWAY);
-  if (!['asking', 'agreed', 'choosing'].includes(record.stage)) throw stop('bad-input', 'This rescue is finished, so there is nothing left to answer.');
+  if (!['asking', 'agreed', 'choosing'].includes(record.stage)) throw stop('bad-input', 'This question is closed, so there is nothing left for you to answer.');
 
   const names = namesFrom(plan);
   const option = every.find((o) => o.id === given.option)!;
@@ -426,7 +440,7 @@ const save: Handler<'save'> = async (caller, asked) => {
   if (!record.busy && !retry) checkVersion();
   if (record.stage !== 'agreed') {
     const names = namesFrom(toPlan(view));
-    throw stop('bad-input', record.chosen ? `Not everybody has agreed yet. Still to answer: ${show.repair(record.chosen).toAsk.map((p) => names.person(p)).join(', ')}.` : 'There is no agreed plan to save.');
+    throw stop('bad-input', record.chosen ? `You can't save yet, because you're still waiting for ${list(show.repair(record.chosen).toAsk.map((p) => names.person(p)))}.` : 'You don\'t have an agreed plan to save yet.');
   }
   if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to save.`);
   // Even a save that ends in a refusal can drop answers and ask people again.
@@ -448,7 +462,7 @@ const save: Handler<'save'> = async (caller, asked) => {
   if (record.busy) await checkPermissions(caller, edits, view.tasks);
   else {
     edits = editsFor(record, view, plan);
-    if (edits.length > 200) throw stop('too-big', `This would change ${edits.length} things in Jira at once, which is more than Still On can safely put back. Make the plan's search narrower.`);
+    if (edits.length > 200) throw stop('too-big', `This would change ${edits.length} things in Jira at once, which is more than Still On can safely put back. Make your plan's search narrower.`);
     await checkPermissions(caller, edits, view.tasks);
     // Something an earlier save left behind that this plan doesn't want any more goes back first.
     await clearOwed(caller, view, (o) => !edits.some((e) => sameTarget(e, o)));
@@ -461,7 +475,7 @@ const save: Handler<'save'> = async (caller, asked) => {
   const done = await writeAll(caller, edits, (e) => !!record.busy || owed.some((o) => sameTarget(o, e)));
   if (!done.ok) {
     const { busy: _, askedWith, agreed: __, ...rest } = mine;
-    const text = `${done.why.text}${done.left.length ? leftText(done.left, plan) : done.began ? ' Everything Still On had already changed was put back.' : ''}`;
+    const text = `${done.why.text}${done.left.length ? leftText(done.left, plan) : done.began ? ' Still On has put back everything it had already changed.' : ''}`;
     await rememberOwed(caller, view, done.left);
     const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: [...done.left, ...('conflicts' in done.why ? done.why.conflicts : [])].map((e) => e.task), text: `Saving stopped. ${text}` }] }, true);
     throw new Stop({ ...done.why, text, ...(done.left.length ? { left: done.left as JiraEdit[] } : {}), latest: hider(view, everyOption(failed)).rescue(failed) } as Problem);
@@ -478,7 +492,7 @@ const save: Handler<'save'> = async (caller, asked) => {
 };
 
 const sameTarget = (a: TaskEdit, b: TaskEdit) => a.task === b.task && a.field === b.field && a.to === b.to;
-const leftText = (left: TaskEdit[], plan: Plan) => ` Still On could not put everything back. Please check: ${left.map((e) => `${e.task} (${editText(e, namesFrom(plan))})`).join('; ')}.`;
+const leftText = (left: TaskEdit[], plan: Plan) => ` Still On couldn't put everything back. Please check: ${left.map((e) => `${e.task} (${editText(e, namesFrom(plan))})`).join('; ')}.`;
 /** Known as ours from now on, so the next save finishes the job instead of blaming somebody for a change. */
 async function rememberOwed(caller: Caller, view: View, left: TaskEdit[]) {
   if (!left.length && !view.record.owed?.length) return;
@@ -495,7 +509,7 @@ async function clearOwed(caller: Caller, view: View, which: (owed: TaskEdit) => 
   await writePlanRecord(caller.world.store, view.record);
   if (!left.length) return;
   const names = namesFrom(toPlan(view));
-  throw new Stop({ code: 'jira-down', left: left as JiraEdit[], text: `An earlier save left something in Jira that still can't be put back. Please check: ${left.map((e) => `${e.task} (${editText(e, names)})`).join('; ')}.` });
+  throw new Stop({ code: 'jira-down', left: left as JiraEdit[], text: `An earlier save left something in Jira that Still On still can't put back. Please check: ${left.map((e) => `${e.task} (${editText(e, names)})`).join('; ')}.` });
 }
 
 type Dates = PlanRecord['agreed'];
@@ -538,9 +552,9 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
       if (again && await hasComment(caller, task, `saved:${record.id}`).catch(() => true)) { told.push(task); return; }
       const who = agreedHere(record, names, task);
       await comment(caller, task, `saved:${record.id}`, doc(
-        [say(`Everybody agreed, so Still On has updated this task. ${longDay(plan.goal.date)} is still on.`)],
+        [say(`Everyone said yes, so Still On has updated this task. ${longDay(plan.goal.date)} is still on.`)],
         record.edits.filter((e) => e.task === task).map((e) => editText(e, names, true)),
-        [say(`${who.length ? `${list(who)} agreed to change this task.` : 'This task moved because another part of the plan changed.'} You can see the whole plan in Still On.`)],
+        [say(`${who.length ? `${list(who)} said yes to this change.` : 'It moved because another part of the plan changed.'} You can see the whole plan in Still On.`)],
       )).then(() => told.push(task), () => undefined);
     });
     const page = await writing;
@@ -548,9 +562,9 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
     const silent = open.filter((k) => !told.includes(k));
     const news: { text: string; tasks?: TaskId[] }[] = [
       ...(silent.length ? [{ text: `Jira didn't take the comment on ${silent.join(', ')}.`, tasks: silent }] : []),
-      ...(quiet.length ? [{ text: `There is no comment on ${quiet.join(', ')}, because the person who saved may not comment there.`, tasks: quiet }] : []),
+      ...(quiet.length ? [{ text: `Still On wrote no comment on ${quiet.join(', ')}, because the person who saved may not comment there.`, tasks: quiet }] : []),
       ...(page && 'why' in page ? [{ text: page.why }] : []),
-      ...(page && 'url' in page ? [{ text: 'Wrote down the decision in Confluence.' }] : []),
+      ...(page && 'url' in page ? [{ text: 'Still On wrote your decision down in Confluence.' }] : []),
     ].filter((n) => !record.log.some((l) => l.text === n.text));
     if (told.length || news.length) {
       const now = caller.world.now();
@@ -596,7 +610,7 @@ const undo: Handler<'undo'> = async (caller, asked) => {
   const tasks = [...new Set(back.map((e) => e.task))];
   const quiet = await mayNotComment(caller, tasks.map((k) => view.tasks.get(k))).catch(() => tasks);
   await few(tasks.filter((k) => !quiet.includes(k)), (task) => comment(caller, task, `undone:${record.id}`, doc(
-    [say('The change that Still On had saved was undone, so this task is back to how it was.')], back.filter((e) => e.task === task).map((e) => editText(flip(e), names, true)),
+    [say('Still On has undone the change it saved here, so this task is back to how it was.')], back.filter((e) => e.task === task).map((e) => editText(flip(e), names, true)),
   )).catch(() => undefined));
   return { rescue: hider(view, everyOption(undone)).rescue(undone), conflicts };
 };
@@ -606,7 +620,7 @@ const drop: Handler<'drop'> = async (caller, asked) => {
   if (record.stage === 'dropped') return show.rescue(record);
   checkVersion();
   if (!view.may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to drop this.');
-  if (busy) throw stop('bad-input', 'The agreed changes are being saved right now.');
+  if (busy) throw stop('bad-input', 'The agreed plan is being saved right now, so you can\'t drop it.');
   if (record.busy) throw stop('bad-input', HALFWAY);
   if (record.stage === 'saved' || record.stage === 'undone') throw stop('bad-input', record.stage === 'saved' ? 'This is already saved. Undo it instead.' : 'This was already undone.');
   // Somebody who can't see a task can't put it back either, and would never hear about it.
@@ -664,7 +678,7 @@ const recordOption: Handler<'recordOption'> = async (caller, asked) => {
   if (!(await mayDescribe(caller, seen))) throw stop('not-allowed', "Only the task's owner, or somebody who may edit this task, can write this down.");
   const plan = shownPlan(view);
   const change = changeIn(asked.change, plan);
-  if (change.task !== seen.key) throw stop('bad-input', 'That change is about another task.');
+  if (change.task !== seen.key) throw stop('bad-input', 'Your change is about another task.');
   if (!canOverlap(view, change)) throw stop('bad-input', THROUGH_SKIPPED);
   const option: Option = { ...optionIn({ change: asked.change, hurt: asked.hurt, loses: asked.loses, money: asked.money, how: asked.how }, plan, caller.person), id: `rec-${caller.world.id()}`, source: 'recorded' };
   const before = await readOptions(caller.world.store, [seen.key]);

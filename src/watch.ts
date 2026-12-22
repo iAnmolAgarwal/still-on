@@ -47,7 +47,7 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
       if (told.length >= MOST_A_DAY) break;
       if (!(await store.claim(mark(slip), true))) continue;
       try { await ask(caller, 'app', 'POST', path`/rest/api/3/issue/${slip.task}/comment`, {
-        body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${longDays(slip.reason ?? '')} That puts ${longDay(plan.goal.date)} at risk.`)], [say('Open Still On to see how you can still make it.')]),
+        body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${longDays(slip.reason ?? '')} That puts ${longDay(plan.goal.date)} at risk.`)], [say('Open Still On to see whether you can still make it, and how.')]),
         properties: [{ key: 'still-on', value: { tag: `late:${id}` } }],
       }); } catch (error) {
         // Nobody was told, so tomorrow it is tried again. One task that takes no comments doesn't hold up the others.

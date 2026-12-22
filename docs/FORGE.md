@@ -54,7 +54,7 @@ None of these needs an organisation admin; a site admin can install the app. Tea
 
 ## What comments say
 
-Everybody who can open a task reads its comments, so they are only about that task and the date at stake. They never name another task, the plan, a reason or a cost. Those are in Still On, which knows who may see what. A comment is written only where the person it is written for may comment, too.
+Everybody who can open a task reads its comments, so they are only about that task, the date at stake and who is asking. They never name another task, the plan, a reason or a cost. The owner's own words, such as "Send the kettles by express van", are used only if they were written down for this task and contain none of that. Those are in Still On, which knows who may see what. A comment is written only where the person it is written for may comment, too.
 
 ## What a person can't see
 

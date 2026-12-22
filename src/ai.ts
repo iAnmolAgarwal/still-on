@@ -82,11 +82,11 @@ export async function checkSlip(caller: Caller, asked: any): Promise<Said> {
   if (isSaid(c)) return c;
   const { result } = c.reply;
   const base = { ok: true as const, ...head(c), lateTask: c.names.task(c.task), workingDaysLate: c.days };
-  if (result.kind === 'on-track') return { ...base, dateHolds: true, finishes: result.finish, spareWorkingDays: result.spareDays, next: 'Tell the person the date still holds. There is nothing to repair.' };
+  if (result.kind === 'on-track') return { ...base, dateHolds: true, finishes: result.finish, spareWorkingDays: result.spareDays, next: 'Tell the person: your date still holds, and you do not have to change anything.' };
   return {
     ...base, dateHolds: false, finishesWithoutChanges: result.without.finish, workingDaysMissedBy: result.without.daysLate,
     canStillBeSaved: result.kind === 'plans',
-    next: result.kind === 'plans' ? 'Tell the person by how much the date is missed, and offer to list the ways to still make it (still-on-list-repairs with the same plan, task and workingDaysLate).' : `No combination of changes makes the date. The earliest is ${result.earliest}. Use still-on-list-repairs to see which question could change that.`,
+    next: result.kind === 'plans' ? 'Tell the person how many working days they need to win back, and offer to list the ways to still make it (still-on-list-repairs with the same plan, task and workingDaysLate).' : `With what people have offered, no combination of changes makes the date. The earliest the person can finish is ${result.earliest}. Use still-on-list-repairs to see which question could change that.`,
   };
 }
 
@@ -116,7 +116,7 @@ export async function listRepairs(caller: Caller, asked: any): Promise<Said> {
   if (result.kind === 'impossible') return { ...base, repairs: [], earliestPossibleDate: result.earliest, questionsThatCouldHelp: helpful(result, c.names), combinationsChecked: result.proof.checked, next: 'Say honestly that the date cannot be made with what is known, give the earliest date, and suggest asking the listed people. Do not invent other options.' };
   return {
     ...base,
-    withoutChanges: `finishes ${result.without.finish}, ${daysText(result.without.daysLate)} late`,
+    withoutChanges: `If nothing changes, you finish on ${result.without.finish}, ${daysText(result.without.daysLate)} late.`,
     repairs: result.repairs.map((r) => ({ ...describe(r, result.repairs, options, c.names, c.ready.plan.currency), ...(displaced?.some((d) => d.repair === r.id) ? { movesOtherWork: displaced.filter((d) => d.repair === r.id).map((d) => `${c.names.task(d.task)} in ${clean(d.project, 60)} would end ${d.to.end} instead of ${d.from.end}`) } : {}) })),
     combinationsChecked: result.proof.checked,
     next: 'Show the repairs with what each one costs and who would be asked, and let the person choose one. These are up to three plans picked to compare: the least painful one, the one that asks the fewest people, and one that skips nothing. Other plans may work too, so do not say these are all. Least painful is about what people give up, not about money. Only after they clearly say so, call still-on-start-asking with that repair, the same plan, task and workingDaysLate. Nobody has been asked yet.',
@@ -127,7 +127,7 @@ const helpful = (result: Extract<RepairResult, { kind: 'impossible' }>, names: N
 /** Asks the people a repair affects, after the person in the chat has said so. */
 export async function startAsking(who: Caller, asked: any): Promise<Said> {
   const caller = oneLoad(who);
-  if (asked.personConfirmed !== true && asked.personConfirmed !== 'true') return { ok: false, problem: 'Nobody has confirmed this yet, so nobody was asked.', next: 'Name the repair and the people who would be asked. Ask the person whether to start. Call again with personConfirmed true only after they say yes.' };
+  if (asked.personConfirmed !== true && asked.personConfirmed !== 'true') return { ok: false, problem: 'You have not confirmed this yet, so nobody was asked.', next: 'Name the repair and the people who would be asked. Ask the person whether to start. Call again with personConfirmed true only after they say yes.' };
   // startRescue calculates anyway, and refuses a repair that no longer works.
   const c = await locate(caller, asked);
   if (isSaid(c)) return c;
@@ -162,6 +162,6 @@ export async function readRescue(caller: Caller, asked: any): Promise<Said> {
   const names = namesFrom(plan);
   const late = noticed.map((s) => `${names.task(s.task)}: ${daysText(s.days)} late. ${s.reason ?? ''}`.trim());
   if (!rescue) return { ok: true, ...head(found), rescue: null, noticedLate: late, next: late.length ? 'Nobody has been asked anything yet. Offer to check what the delay does to the date (still-on-check-slip).' : 'Nothing is late and nobody is being asked anything.' };
-  return { ok: true, ...head(found), ...state(rescue, names), noticedLate: late, next: rescue.stage === 'agreed' ? `Tell the person that everybody agreed and that they can save on the Still On page. ${NEVER}` : rescue.stage === 'asking' ? `Tell the person who still has to answer. ${NEVER}` : 'Tell the person how it stands.' };
+  return { ok: true, ...head(found), ...state(rescue, names), noticedLate: late, next: rescue.stage === 'agreed' ? `Tell the person that everybody agreed and that they can save on the Still On page. ${NEVER}` : rescue.stage === 'asking' ? `Tell the person who still has to answer. ${NEVER}` : 'Tell the person where they stand and what they can do now.' };
 }
 

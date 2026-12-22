@@ -12,7 +12,7 @@ describe('asking people', () => {
     const [question, ...more] = l.jira.comments('KET-2');
     expect(more).toEqual([]);
     expect(question).toContain('"type":"mention","attrs":{"id":"ben"');
-    expect(question).toContain('be done in 2 working days less?');
+    expect(question).toContain('in 2 working days less?');
     expect(l.jira.snapshot()).toEqual((await launch()).jira.snapshot());
   });
 
@@ -42,7 +42,7 @@ describe('asking people', () => {
     const replies = await Promise.all([handle('remind', l.as('boss'), asked), handle('remind', l.as('boss'), asked)]);
     expect(replies.filter((r) => r.ok)).toHaveLength(1);
     expect(l.jira.comments('KET-2')).toHaveLength(2);
-    expect(l.jira.comments('KET-2')[1]).toContain('here is a friendly reminder: could');
+    expect(l.jira.comments('KET-2')[1]).toContain('this is a friendly reminder. Bo is asking through Still On: could');
   });
 
   it('does not start a second rescue over a running one', async () => {
@@ -100,7 +100,7 @@ describe('answering', () => {
     let { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'No' });
     for (const option of [l.options.together, l.options.pack]) if (rescue.chosen?.options.includes(option.id)) ({ rescue } = await say(l, rescue, 'cara', option.id, { verdict: 'no', reason: 'No' }));
     expect(rescue).toMatchObject({ stage: 'choosing', chosen: null });
-    expect(rescue.log.at(-1)!.text).toContain('earliest date possible is 2027-01-');
+    expect(rescue.log.at(-1)!.text).toContain('The earliest you can finish is 2027-01-');
   });
 
   it('lets nobody answer for somebody else', async () => {

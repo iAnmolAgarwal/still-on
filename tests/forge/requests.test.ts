@@ -16,18 +16,18 @@ const table: [string, Cost][] = [];
 const EXPECTED: Record<string, [number, number, number]> = {
   'project: open': [9, 6, 7],
   'project: try a slip': [8, 4, 5],
-  'project: start asking': [10, 10, 12],
+  'project: start asking': [11, 10, 12],
   'project: answer': [7, 7, 8],
   'project: preview': [7, 5, 6],
   'project: save': [14, 12, 18],
   'sample: open': [4, 6, 6],
   'sample: try a slip': [3, 4, 4],
-  'sample: start asking': [7, 10, 11],
+  'sample: start asking': [8, 10, 11],
   'sample: answer': [3, 7, 7],
   'sample: preview': [3, 5, 5],
   'sample: save': [16, 12, 19],
   'Rovo: check a slip': [9, 6, 7],
-  'Rovo: confirmed start': [11, 12, 15],
+  'Rovo: confirmed start': [12, 12, 15],
   'background: one changed date': [3, 4, 5],
 };
 afterAll(() => { if (process.env.SHOW_REQUESTS) process.stdout.write(`${table.map(([what, c]) => `${what.padEnd(40)} ${String(c.jira).padStart(3)} Jira ${String(c.storage).padStart(3)} storage ${String(c.waits).padStart(3)} waits`).join('\n')}\n`); });
