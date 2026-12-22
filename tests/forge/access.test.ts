@@ -95,4 +95,27 @@ describe('keys and titles of hidden tasks', () => {
     expect(JSON.stringify((await now(l)).log)).toMatch(SECRET);
     expect(JSON.stringify(await ok('readPlan', l.as('dan'), { plan: l.plan }))).not.toMatch(SECRET);
   });
+
+  it('stay out of the log and the reply when a save fails, leaves something behind, or a comment is refused', async () => {
+    const l = await launch(secret);
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    await ok('recordOption', l.as('boss'), faster);
+    const rescue = await allAgree(l, await asking(l));
+    // Only the hidden task is written, and then nothing works any more.
+    let done = false;
+    l.jira.fail((r) => { if (r.method !== 'PUT') return false; if (r.path.endsWith('SEC-9') && !done) { done = true; return false; } return true; }, { status: 500 }, 99);
+    await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    l.jira.heal();
+    expect(JSON.stringify((await now(l)).log)).toMatch(SECRET);
+    const open = await now(l, 'dan');
+    expect(JSON.stringify(open)).not.toMatch(SECRET);
+    l.jira.fail((r) => r.method === 'PUT', { status: 500 }, 99);
+    const why = await problem('drop', l.as('dan'), { rescue: open.id, version: open.version });
+    expect(JSON.stringify(why)).not.toMatch(SECRET);
+    l.jira.heal();
+    l.jira.fail((r) => r.path.includes('SEC-9/comment'), { status: 400 }, 9);
+    await ok('save', l.as('boss'), { rescue: open.id, version: open.version });
+    expect((await now(l)).log.some((e) => e.text.includes('comment on SEC-9'))).toBe(true);
+    expect(JSON.stringify(await ok('readPlan', l.as('dan'), { plan: l.plan }))).not.toMatch(SECRET);
+  });
 });

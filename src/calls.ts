@@ -324,7 +324,7 @@ const answer: Handler<'answer'> = async (caller, asked) => {
       const { change } = every.find((o) => o.id === asked.answer.option)!;
       const task = tasksIn(change).find((k) => record.facts[k]?.owner === caller.person) ?? change.task;
       const next = await askPeople(caller, plan, await advance(caller, view, inWords(view, () => upToDate(record, view, plan, now))));
-      throw new Stop({ code: 'stale', text: `${task} has a new owner in Jira, so the question goes to them now. Here is how it stands.`, latest: hider(view, everyOption(next)).rescue(next) });
+      throw new Stop({ code: 'stale', text: `${view.visible.has(task) ? task : 'A task'} has a new owner in Jira, so the question goes to them now. Here is how it stands.`, latest: hider(view, everyOption(next)).rescue(next) });
     }
   }
   const given = answerIn(asked.answer, every, plan, caller, plays(view));
@@ -431,7 +431,7 @@ const save: Handler<'save'> = async (caller, asked) => {
     const { busy: _, askedWith, ...rest } = mine;
     const text = `${done.why.text}${done.left.length ? leftText(done.left, plan) : done.began ? ' Everything Still On had already changed was put back.' : ''}`;
     await rememberOwed(caller, view, done.left);
-    const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: done.left.map((e) => e.task), text: `Saving stopped. ${text}` }] });
+    const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: [...done.left, ...('conflicts' in done.why ? done.why.conflicts : [])].map((e) => e.task), text: `Saving stopped. ${text}` }] });
     throw new Stop({ ...done.why, text, ...(done.left.length ? { left: done.left as JiraEdit[] } : {}), latest: hider(view, everyOption(failed)).rescue(failed) } as Problem);
   }
   // Before the save counts as done. If this dies in between, saving again repeats it.
@@ -496,15 +496,16 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
     });
     const page = record.record?.pageUrl ? null : await recordPage(caller, view, record, plan, names);
     if (page && 'why' in page) note = page.why;
-    const news = [
-      ...(told.length < todo.length ? [`Jira didn't take the comment on ${todo.filter((k) => !told.includes(k)).join(', ')}.`] : []),
-      ...(page && 'why' in page && !record.log.some((l) => l.text === page.why) ? [page.why] : []),
-      ...(page && 'url' in page ? ['Wrote down the decision in Confluence.'] : []),
+    const silent = todo.filter((k) => !told.includes(k));
+    const news: { text: string; tasks?: TaskId[] }[] = [
+      ...(silent.length ? [{ text: `Jira didn't take the comment on ${silent.join(', ')}.`, tasks: silent }] : []),
+      ...(page && 'why' in page && !record.log.some((l) => l.text === page.why) ? [{ text: page.why }] : []),
+      ...(page && 'url' in page ? [{ text: 'Wrote down the decision in Confluence.' }] : []),
     ];
     if (told.length || news.length) {
       const now = caller.world.now();
       const at = now.toISOString();
-      const wanted = { ...record, told: [...record.told, ...told], version: record.version + 1, record: { ...record.record, ...(page && 'url' in page ? { pageUrl: page.url } : {}) }, log: [...record.log, ...news.map((text) => ({ at, who: 'plan-b' as const, text }))] };
+      const wanted = { ...record, told: [...record.told, ...told], version: record.version + 1, record: { ...record.record, ...(page && 'url' in page ? { pageUrl: page.url } : {}) }, log: [...record.log, ...news.map((n) => ({ at, who: 'plan-b' as const, ...n }))] };
       next = (await writeRescue(caller.world.store, wanted, now.getTime())) ?? (await readRescue(caller.world.store, record.id))!;
     }
   }
@@ -550,6 +551,8 @@ const drop: Handler<'drop'> = async (caller, asked) => {
   if (busy) throw stop('bad-input', 'The agreed changes are being saved right now.');
   if (record.busy) throw stop('bad-input', HALFWAY);
   if (record.stage === 'saved' || record.stage === 'undone') throw stop('bad-input', record.stage === 'saved' ? 'This is already saved. Undo it instead.' : 'This was already undone.');
+  // Somebody who can't see a task can't put it back either, and would never hear about it.
+  if (view.incomplete && view.record.owed?.length) throw stop('not-allowed', `${INCOMPLETE} An earlier save left something there, so somebody who can see all of it has to drop this.`);
   await clearOwed(caller, view);
   const next = await advance(caller, view, { ...record, stage: 'dropped', log: [...record.log, { at: caller.world.now().toISOString(), who: caller.person, text: 'Dropped. Nothing in Jira was changed.' }] });
   return hider(view, everyOption(next)).rescue(next);
