@@ -1,0 +1,222 @@
+@font-face{font-family:DashSans;src:url(fonts/sn-pro-latin-wght-normal.woff2) format('woff2');font-weight:200 900;font-display:block}
+
+/*
+ * Every colour on the page is in this list and nowhere else. Another look is another short list like the evening one below.
+ * A status colour means that status and nothing else: tangerine is late, green is agreed, lilac is "yes, if", yellow is waiting, undyed wool has not been asked.
+ * The three dawn colours belong to the strip of morning light along the top edge. Only the logo may use a gradient like it.
+ */
+:root{color-scheme:light;
+ --page:#f7f3ec;--page-clear:#f7f3ec00;--dawn-1:#c1b8ff;--dawn-2:#ffd0de;--dawn-3:#ffd49a;--beam:#69452c0b;--beam-clear:#69452c00;
+ --card:#fffdf8;--glass:#fffdf89e;--rim:#fff;--hair:#69452c1a;--shade:#69452c24;--shade-deep:#69452c52;
+ --ink:#231a16;--soft:#675b52;--line:#e8dfd3;--tint:#f1ebe1;--sand:#d9cebf;--bark:#8f8175;--picked:#f8f3ea;--field:#fffdf8;--edge:#b5a899;--dash:#c9bdae;--veil:#231a1680;--focus:#4a43c9;
+ --groove:#ebe3d8;--go:#3a2d26;--go-low:#1d1511;--go-ink:#fffdf8;--go-rim:#ffffff3d;--go-off:#e4dbcf;--go-off-ink:#675b52;
+ --late:#ff803e;--late-tint:#ffe6d8;--late-ink:#a63600;--yes:#72c79a;--yes-tint:#d9f1e2;--yes-ink:#17603c;--if:#b4adfa;--if-tint:#e7e4ff;--if-ink:#41379e;--if-line:#a39bf0;--wait:#ffda75;--wait-tint:#fff0c4;--wait-ink:#644700;--wool:#f1e3ce;
+ --on-fill:#231a16;--dent:#1a120f;--dent-low:#54433a;--on-fill-soft:#3f332b;--press:#ffffff8c}
+/* The evening. Forge puts this attribute on the page when Jira itself is dark. The computer's own setting is left out on purpose. */
+html[data-color-mode=dark]{color-scheme:dark;
+ --page:#17100d;--page-clear:#17100d00;--dawn-1:#3a2f5c;--dawn-2:#57303c;--dawn-3:#5e3d22;--beam:#ffcf9a09;--beam-clear:#ffcf9a00;
+ --card:#251b16;--glass:#251b16b3;--rim:#4a3a30;--hair:#00000059;--shade:#00000059;--shade-deep:#00000099;
+ --ink:#fbeedd;--soft:#cbb9a8;--line:#3b2e26;--tint:#33271f;--sand:#5a493d;--bark:#a8937f;--picked:#33271f;--field:#1d1511;--edge:#8f7a69;--dash:#6d5a4c;--veil:#000000a6;--focus:#c5bfff;
+ --groove:#17100d;--go:#fff3e0;--go-low:#ecd9bf;--go-ink:#231a16;--go-rim:#ffffffb3;--go-off:#3e3027;--go-off-ink:#cbb9a8;
+ --late-tint:#4b2716;--late-ink:#ffb48c;--yes-tint:#1b3f2d;--yes-ink:#97e0b9;--if-tint:#35305f;--if-ink:#d3ceff;--if-line:#8f86dc;--wait-tint:#473913;--wait-ink:#ffe19a}
+
+*{box-sizing:border-box}
+html{background:var(--page)}
+/* Morning light: a strip of dawn along the top edge that fades out, and the soft shadow of a window over everything. Both are still pictures, so scrolling costs nothing. */
+body{position:relative;background:linear-gradient(to bottom,var(--page-clear),color-mix(in srgb,var(--page) 46%,transparent) 36%,color-mix(in srgb,var(--page) 86%,transparent) 72%,var(--page)) top/100% 380px no-repeat,linear-gradient(97deg,var(--dawn-1) 6%,var(--dawn-2) 48%,var(--dawn-3) 92%) top/100% 380px no-repeat}
+body:after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(116deg,var(--beam-clear) 9%,var(--beam) 14% 16%,var(--beam-clear) 23%,var(--beam-clear) 33%,var(--beam) 38% 40%,var(--beam-clear) 48%,var(--beam-clear) 60%,var(--beam) 66% 68%,var(--beam-clear) 77%)}
+body{margin:0;color:var(--ink);font:400 14px/1.4 DashSans,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-variant-numeric:lining-nums tabular-nums}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0;padding:0}ol,ul{list-style:none}
+button,select,input{font:inherit;color:inherit}button{cursor:pointer}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:8px}
+.hear{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ico{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* The faces are pressed into the wool: dark at the upper edge of the dent, lighter at the bottom, and light on the rim below. */
+.face{flex:none;overflow:visible;fill:url(#dent);filter:blur(.2px) drop-shadow(.5px 1.1px .5px var(--press)) drop-shadow(-.4px -.7px .9px var(--shade-deep))}.dent-a{stop-color:var(--dent)}.dent-b{stop-color:var(--dent-low)}.face path{fill:none;stroke:url(#dent);stroke-width:3.2;stroke-linecap:round}
+
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 348px;grid-template-rows:minmax(0,1fr) auto;column-gap:12px;max-width:1440px;min-height:800px;margin:0 auto;padding:14px 22px}
+.left,.rail{display:flex;flex-direction:column;gap:12px;min-width:0}
+.card{background:var(--card);border:1px solid var(--rim);border-radius:18px;box-shadow:0 0 0 .5px var(--hair),3px 7px 18px -8px var(--shade);padding:12px 18px 14px;min-width:0}
+.card>header{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+.tileicon{display:grid;place-items:center;width:28px;height:28px;border-radius:9px;background:var(--tint);flex:none}
+h2{font-size:16px;font-weight:700;line-height:1.3}
+.detail{margin-left:auto;color:var(--soft);font-size:14px;text-align:right}
+
+/* Where the date stands */
+.head,.next{background:var(--glass)}.head{padding:12px 18px 14px}
+/* The logo is a name, not a control: it has no pointer and nothing happens on hover. Dark Jira gets the light letters. */
+.line1{display:flex;align-items:center;gap:12px;min-height:28px}.logo{display:block;width:auto;height:25px;cursor:default;user-select:none}.logo.night,[data-color-mode=dark] .logo.day{display:none}[data-color-mode=dark] .logo.night{display:block}
+.name{display:flex;align-items:center;gap:9px;padding-left:12px;border-left:1.5px solid var(--sand);line-height:1.5;font-size:14px;font-weight:600}
+.name b{padding:1px 8px;border-radius:20px;border:1px solid var(--edge);color:var(--soft);font-size:13px;font-weight:600;line-height:1.3}
+h1{margin-top:5px;font:700 27px/1.2 DashSans,system-ui,sans-serif;letter-spacing:-.012em}
+.jira{display:flex;align-items:center;gap:6px;margin-left:auto;padding:4px 11px 4px 8px;border-radius:20px;background:var(--tint);font-size:13.5px;font-weight:600;white-space:nowrap}
+.jira.saved{background:var(--yes);color:var(--on-fill)}
+.partial{margin-top:1px;line-height:17px;color:var(--soft)}.news{font-size:17px;line-height:21px;font-weight:600;color:var(--ink)}.partial+.tiles{margin-top:6px}
+.tiles{display:grid;grid-template-columns:1.62fr .92fr 1.02fr 1.08fr;gap:11px;margin-top:12px}
+.tile{padding:10px 13px 11px;border:1px solid var(--rim);border-radius:14px;background:var(--card);box-shadow:0 0 0 .5px var(--hair)}
+.tile dt{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--soft)}
+.tile dd{display:flex;align-items:baseline;gap:6px;margin-top:3px;white-space:nowrap}
+.tile dd b{font:700 29px/1.24 DashSans,system-ui,sans-serif;letter-spacing:-.02em}.tile dd span{font-size:15px;font-weight:600;color:var(--soft)}
+.tile .context{margin-top:1px;font-size:14px;line-height:1.35;color:var(--soft)}
+.tile.loud{padding:11px 17px 12px;border:0}.tile.loud dt,.tile.loud .context{color:inherit}.tile.loud dd b{font-size:36px;line-height:1.02}.tile.loud .context{font-weight:600}
+
+/* Felt: the date and the people are the only soft things on the page. Dark letters on every wool. The pictures are double size, their corners never stretch, and loose fibres hang 5 px outside the box. */
+.felt{position:relative;isolation:isolate;border-radius:19px;background:none;color:var(--on-fill);box-shadow:4px 9px 16px -7px var(--shade-deep)}
+.felt:before{content:"";position:absolute;inset:-5px;z-index:-1;pointer-events:none;border:solid transparent;border-width:32px 36px;border-image:var(--felt) 64 72 fill/32px 36px stretch}
+.felt{--felt:url(felt/felt-cream.webp)}.felt.late{--felt:url(felt/felt-tangerine.webp)}.felt.yes{--felt:url(felt/felt-green.webp)}.felt.if{--felt:url(felt/felt-lilac.webp)}.felt.waiting{--felt:url(felt/felt-yellow.webp)}
+
+/* Undyed wool is nearly as light as the card, so it gets a soft shadow all around. */
+.felt:not(.late,.yes,.if,.waiting){box-shadow:0 0 5px var(--shade),4px 9px 16px -7px var(--shade-deep)}
+/* Once everybody has agreed, their wool is paler, so the date is the one strong thing again. In the evening all wool is a little darker. */
+.felt:before{transition:filter .5s}.settled .felt:before{filter:saturate(.5) brightness(1.15)}
+[data-color-mode=dark] .felt:before{filter:brightness(.93)}[data-color-mode=dark] .settled .felt:before{filter:saturate(.6) brightness(.86)}
+
+/* The date on a line, and the people under it */
+.rows{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center}
+.rows h3{font:600 13.5px/1.3 DashSans,system-ui,sans-serif;color:var(--soft);letter-spacing:0}
+.track{padding-bottom:12px}
+.track ol{position:relative;height:30px;font-size:13.5px;color:var(--soft)}
+.track li{position:absolute;top:0;display:flex;align-items:center;gap:5px;height:25px;white-space:nowrap;transform:translateX(var(--shift))}
+.track .goal{color:var(--ink);font-weight:700;gap:4px}.track .past{text-decoration:line-through}
+/* The marker is a slider in its groove: the label above, the knob below, and a small point that joins them. */
+.track .marker{padding:0 12px;border-radius:13px;font-weight:700;color:var(--on-fill);background:var(--wool);box-shadow:inset 0 1px 0 var(--press),2px 4px 7px -3px var(--shade-deep)}
+.track .marker:after{content:"";position:absolute;left:var(--tail);top:100%;margin:-1px 0 0 -6px;border:6px solid transparent;border-top-color:var(--late);border-bottom:0}
+.track .marker.late,.line b.late{background:var(--late)}.track .marker.yes,.line b.yes{background:var(--yes)}.track .marker.yes:after{border-top-color:var(--yes)}
+.line{position:relative;display:flex;gap:3px;height:14px;padding:4px;border-radius:7px;background:var(--groove);box-shadow:inset 0 1.5px 3px var(--shade),0 1px 0 var(--rim)}
+.line i{flex:1;border-radius:3px;transition:background-color .5s}.line .late{background:var(--late)}.line .yes{background:var(--yes)}
+.line b{position:absolute;top:0;width:46px;height:14px;border-radius:7px;transform:translateX(var(--shift));box-shadow:inset 0 1.5px 1px var(--press),inset 0 -2px 2px var(--shade),1px 3px 5px -1px var(--shade-deep)}
+.track li,.line b{transition:left .7s cubic-bezier(.3,.9,.3,1),transform .7s cubic-bezier(.3,.9,.3,1)}
+.blocks{display:grid;gap:10px}
+.block{display:flex;flex-direction:column;justify-content:space-between;gap:5px;height:70px;padding:9px 15px 10px;min-width:0}
+.block .who{display:flex;align-items:center;gap:7px;white-space:nowrap}.block b{font-size:16.5px;font-weight:700;line-height:1.2}.block .who span{font-size:14px;font-weight:550}.block .face{margin-left:auto}
+.block p{display:flex;align-items:center;gap:5px;font-weight:600;font-size:14px;line-height:1.25;white-space:nowrap}
+.block em{padding:1px 9px;border-radius:20px;background:var(--wait);font-style:normal;font-weight:700}
+.block.idle p,.block.idle .who span,.block.nobody{color:var(--on-fill-soft)}.block.nobody{justify-content:center}.block.nobody p{white-space:normal}
+.dense .block{padding:8px 9px;gap:2px}.dense .block .face,.dense .who span{display:none}.dense .block p{white-space:normal;line-height:1.15}
+
+/* Tables */
+table{width:100%;border-collapse:collapse}th,td{text-align:left;font-weight:400;vertical-align:middle}
+thead th{font-size:13.5px;font-weight:600;color:var(--soft)}
+.left>:last-child{flex:1}
+.plans table{table-layout:fixed;border-collapse:separate;border-spacing:8px 0;margin:0 -8px;width:calc(100% + 16px)}
+.plans thead td,.plans tbody th{width:96px;color:var(--soft);font-size:13.5px;font-weight:600;vertical-align:top}
+.plans tbody th,.plans tbody td{padding:6px 12px;border-top:1px solid var(--line);vertical-align:top}.plans tbody th{padding-left:0;padding-right:0}
+.plans thead th{color:var(--ink);padding:0;border:2px solid var(--line);border-bottom:0;border-radius:12px 12px 0 0}
+.plans tbody td{border-left:2px solid var(--line);border-right:2px solid var(--line)}.plans tbody tr:last-child td{border-bottom:2px solid var(--line);border-radius:0 0 12px 12px}
+.plans td.on{border-left-color:var(--ink);border-right-color:var(--ink);background:var(--picked)}.plans tr:last-child td.on{border-bottom-color:var(--ink)}.plans th.on{border-color:var(--ink);background:var(--picked)}
+.plans label{display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;font-size:14.5px;font-weight:650;cursor:pointer}input[type=radio]{appearance:none;width:17px;height:17px;margin:0;border:2px solid currentColor;border-radius:50%;flex:none;cursor:pointer}input[type=radio]:checked{background:radial-gradient(circle,currentColor 42%,transparent 50%)}
+.plans em{margin-left:auto;padding:2px 8px;border-radius:20px;background:var(--tint);color:var(--ink);font-size:13px;font-style:normal;font-weight:600}
+.plans .money div{display:flex;align-items:center}.plans .money em{font-family:DashSans,system-ui,sans-serif;letter-spacing:0;line-height:1.35}.plans .money td{padding-top:4px;padding-bottom:4px;font:700 23px/1.2 DashSans,system-ui,sans-serif;letter-spacing:-.01em}.plans .money th{padding-top:9px}
+.plans td b{display:block;font-weight:600;line-height:1.3}.plans small{display:block;font-size:14px;line-height:1.3;color:var(--soft)}.plans small.big{color:var(--ink);font-weight:600}
+.plans td .ico{vertical-align:-3px;margin-right:5px;color:var(--yes-ink)}
+.reason b{font-weight:650}
+.reason{margin-top:7px;font-size:14.5px;line-height:1.35;text-wrap:pretty}
+
+.answers td,.answers th{padding:0 11px 0 0}.changes td,.changes th{padding:0 14px 0 0}
+.answers thead th,.changes thead th{padding-bottom:6px;border-bottom:1px solid var(--line)}
+.answers tbody td,.answers tbody th{height:48px;border-bottom:1px solid var(--line)}.answers tbody tr:last-child>*,.changes tbody tr:last-child>*{border-bottom:0}
+.answers .over>*{border-bottom-color:transparent!important}
+.person{position:relative;display:flex;align-items:center;gap:9px;font-size:14.5px;font-weight:650}
+.avatar{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--tint);border:1px solid var(--hair);color:var(--on-fill);font-size:13px;font-style:normal;font-weight:700;flex:none}.avatar.yes{background:var(--yes)}.avatar.if{background:var(--if)}.avatar.waiting{background:var(--wait)}.avatar.idle{background:var(--wool)}
+.under .person{padding-left:24px}.under .person:before{content:"";position:absolute;left:13px;top:-22px;width:11px;height:36px;border:2px solid var(--if-line);border-width:0 0 2px 2px;border-radius:0 0 0 9px}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px 3px 8px;border-radius:20px;font-size:13.5px;font-weight:600;white-space:nowrap}
+.badge.yes{background:var(--yes-tint);color:var(--yes-ink)}.badge.if{background:var(--if-tint);color:var(--if-ink)}.badge.waiting{background:var(--wait-tint);color:var(--wait-ink)}.badge.idle{background:var(--tint);color:var(--soft)}
+.worth{white-space:nowrap}.worth b{font-size:18px;font-weight:700;line-height:1}.worth small{font-size:14px}
+.ideas tbody td,.ideas tbody th{height:58px}.ideas .then{white-space:nowrap}.ideas .then .ico{margin-right:5px;vertical-align:-3px;color:var(--yes-ink)}.lead{margin-bottom:8px}.declined td,.declined .person{color:var(--soft)}
+.answers .ifno{color:var(--soft);font-size:14px;line-height:1.3;width:232px;padding-right:0;text-wrap:pretty}
+.changes tbody td,.changes tbody th{height:38px;border-bottom:1px solid var(--line);white-space:nowrap}.changes tbody th{font-weight:600}.changes small{display:inline-block;width:52px;font-size:13px;font-weight:500;color:var(--soft)}
+.changes .was,.changes td:last-child{color:var(--soft)}.changes td:last-child{padding-right:0}.changes .to{width:36px;color:var(--soft)}.changes b{font-weight:650}
+.changes .skipped td:last-child{color:var(--ink);font-weight:600}
+.changes th:nth-child(2){width:10%}.changes th:nth-child(3){width:17%}.changes th:nth-child(5){width:18%}.changes th:nth-child(6){width:25%}
+.short p{max-width:46em;font-size:15px;line-height:1.5}.short p+p{margin-top:8px}.short ul{margin-top:8px}.short li{display:grid;grid-template-columns:90px 1fr;padding:8px 0;border-top:1px solid var(--line)}.short li b{font-weight:650}
+
+/* The rail */
+.next{padding:12px 18px 15px}
+.eyebrow{font-size:13.5px;font-weight:600;color:var(--soft)}
+.next h3{margin-top:2px;font:700 22px/1.2 DashSans,system-ui,sans-serif;letter-spacing:-.012em;text-wrap:balance}
+.next p:not(.eyebrow),dialog .said{margin-top:8px;text-wrap:pretty}
+.pick{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin-top:9px}
+.pick label{display:flex;align-items:center;gap:9px;height:36px;padding:0 12px 0 10px;border:1.5px solid var(--sand);border-radius:11px;background:var(--card);font-weight:600;cursor:pointer}.pick label.on{border-color:var(--ink);background:var(--picked)}.pick b{margin-left:auto;font-size:16px;font-weight:700;line-height:1}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 15px;border-radius:18px;border:1.5px solid transparent;background:none;font-size:14px;font-weight:650;white-space:nowrap}
+/* The one thing on the page that asks to be pressed. */
+.btn.main{height:44px;border:0;border-radius:14px;background:linear-gradient(to bottom,var(--go),var(--go-low));color:var(--go-ink);font-size:15.5px;box-shadow:inset 0 1px 0 var(--go-rim),inset 0 0 0 1px var(--hair),3px 7px 12px -5px var(--shade-deep)}
+.btn.main:hover{filter:brightness(1.06)}.btn.main:active{transform:translateY(1px);box-shadow:inset 0 1px 0 var(--go-rim),1px 2px 4px -2px var(--shade-deep)}.btn.main:disabled{background:var(--go-off);color:var(--go-off-ink);box-shadow:none;cursor:default;filter:none;transform:none}
+.next .btn.main{width:100%;margin-top:10px}
+.btn.line{border-color:var(--edge);background:var(--field)}.btn.line:hover,.btn.line[aria-pressed=true]{border-color:var(--ink)}.btn.line[aria-pressed=true]{background:var(--tint)}
+.btn.ghost{margin-top:12px;border-color:var(--edge)}
+.btn.link{display:inline;height:auto;padding:0;border:0;color:inherit;font-size:inherit;text-decoration:underline;text-underline-offset:3px}.detail .btn.link{color:var(--ink)}
+.said,.next .problem{padding:8px 11px;border-radius:10px;background:var(--tint)}
+.delay{display:grid;grid-template-columns:1fr auto;gap:12px;margin-bottom:8px;font-size:13px;font-weight:600;color:var(--soft)}
+.delay select{display:block;width:100%;height:34px;margin-top:4px;padding:0 8px;border:1.5px solid var(--sand);border-radius:9px;background:var(--field);color:var(--ink);font-size:14px}
+.step{display:flex;align-items:center;justify-content:space-between;height:34px;margin-top:4px;border:1.5px solid var(--sand);border-radius:9px;color:var(--ink);overflow:hidden}.step button{display:grid;place-items:center;width:30px;height:100%;border:0;background:none;font-size:17px}.step button:hover{background:var(--tint)}.step button:disabled{opacity:.35}.step output{min-width:24px;text-align:center;font-size:15px;font-weight:700}
+
+/* Why the date moves: the chain as a list, and the chart for those who want it */
+.schedule{display:flex;flex-direction:column}
+.chain{flex:1;display:flex;flex-direction:column}
+.chain li{position:relative;flex:1 0 auto;display:grid;grid-template-columns:18px minmax(0,1fr) 48px 16px 54px;grid-template-rows:20px auto;column-gap:6px;align-content:start;align-items:center;padding-bottom:3px;line-height:20px}
+.chain li>b{font-weight:550;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chain .was{color:var(--soft);text-align:right;white-space:nowrap}.chain .ico{color:var(--soft)}.chain .new{font-weight:650;white-space:nowrap}
+.chain .heads{flex:none;display:flex;justify-content:space-between;align-items:baseline;padding-bottom:2px;line-height:17px;color:var(--soft)}.chain .heads span+span{font-size:13.5px;font-weight:600}
+.chain i{position:relative;justify-self:center;width:10px;height:10px;border-radius:50%;background:var(--bark)}
+.chain p{grid-column:2/-1;line-height:17px}.chain em{margin-right:4px;font-style:normal;font-weight:600;color:var(--yes-ink)}
+.chain .first>b,.chain .last>b{font-weight:650}.chain .first i,.chain .last.late i{background:var(--late)}.chain .last.yes i{background:var(--yes)}
+.chain .last{flex:none;padding-bottom:0}.chain .last p{font-weight:600}.chain .last.late .new,.chain .last.late p{color:var(--late-ink)}.chain .last.yes .new,.chain .last.yes p{color:var(--yes-ink)}
+.chain .skipped>b,.chain .skipped .new{color:var(--soft)}.chain .skipped i{background:var(--card);border:2px solid var(--bark)}
+/* The arrow that pushes the next task. It is orange for as long as there is delay to pass on. */
+.chain li:not(.heads,.last,.more):before{content:"";position:absolute;left:8px;top:15px;bottom:2px;width:2px;background:var(--bark)}
+.chain li:not(.heads,.last,.more):after{content:"";position:absolute;left:4px;bottom:-3px;border:5px solid transparent;border-top:6px solid var(--bark);border-bottom:0}
+.chain .late:not(.last):before{background:var(--late)!important}.chain .late:not(.last):after{border-top-color:var(--late)!important}
+.chain .more{display:block;flex:none;padding:3px 0 0 24px;color:var(--soft)}
+.choose .chain li{padding-bottom:5px}
+.lane{position:relative;height:100%}.lane>*{position:absolute}
+.lane u{top:0;bottom:0;border-left:1.5px dashed var(--ink);text-decoration:none}
+.bar{display:block;top:calc((var(--row) - var(--bar))/2);height:var(--bar);border-radius:4px;overflow:hidden;background:var(--bark);transition:left .6s,width .6s}.bar s{position:absolute;right:0;top:0;bottom:0;background:var(--late)}.bar.late{background:var(--late)}.bar.yes{background:var(--yes)}
+.lane q{top:calc((var(--row) + var(--bar))/2);height:calc(var(--down)*var(--row) - var(--bar));border-left:1.5px solid var(--bark);quotes:none;transition:left .6s}.lane q:before,.lane q:after{content:none}
+.lane em{top:calc(var(--row)/2);transform:translateY(-50%);padding:0 6px;font-size:13px;line-height:1.3;font-style:normal;font-weight:600;color:var(--soft);white-space:nowrap}
+.lane .over{z-index:1;background:var(--card);color:var(--late-ink)}
+
+.log{flex:1}.log li{position:relative;display:grid;grid-template-columns:22px 1fr auto;gap:9px;padding-bottom:4px;line-height:1.4}.log li:not(:last-child):before{content:"";position:absolute;left:10px;top:20px;bottom:-1px;width:2px;background:var(--line)}
+.log i{position:relative;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--tint)}.log .yes i{background:var(--yes-tint);color:var(--yes-ink)}.log .if i{background:var(--if-tint);color:var(--if-ink)}.log .late i{background:var(--late-tint);color:var(--late-ink)}
+.log p,.log time{padding-top:1px}.log time{color:var(--soft);font-size:13.5px}
+
+/* Demo controls, and windows on top of the page */
+.demo{grid-column:1/-1;margin-top:12px;display:flex;align-items:center;gap:12px;padding:4px 7px 4px 14px;border:1.5px dashed var(--dash);border-radius:14px;color:var(--soft)}.demo b{color:var(--ink);white-space:nowrap}.demo div{display:flex;gap:8px;flex:none;margin-left:auto}.demo .btn{height:32px;color:var(--ink);background:none}
+dialog{width:min(480px,calc(100vw - 32px));padding:20px 24px 18px;border:1px solid var(--rim);border-radius:20px;box-shadow:0 18px 50px -12px var(--shade-deep);color:var(--ink);background:var(--card)}dialog::backdrop{background:var(--veil)}
+dialog h2{margin-bottom:8px;font:700 24px/1.22 DashSans,system-ui,sans-serif;letter-spacing:-.01em;text-wrap:balance}
+.as{margin-top:12px;color:var(--soft)}.as b{margin-right:8px;color:var(--ink)}
+.three{display:flex;gap:10px;margin:18px 0 6px}.three .btn{flex:1;height:44px;border-radius:14px;font-size:15px}
+dialog form{display:grid;gap:6px;margin:14px 0 4px;padding-top:14px;border-top:1px solid var(--line)}dialog label{font-size:14px;font-weight:600}dialog select,dialog input{height:42px;width:100%;padding:0 10px;border:1.5px solid var(--sand);border-radius:10px;background:var(--field)}dialog form .btn{margin-top:8px}
+dialog>.end{margin-top:14px}
+.offer label,.offer legend,.as-label{font-size:14px;font-weight:600}.pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:6px}.offer .step{height:42px;margin-top:6px;background:var(--field)}.offer .step button{width:42px}.pair input{margin-top:6px}.short-by{margin-bottom:6px;color:var(--late-ink);font-weight:600}
+.hurt{display:flex;gap:8px;margin:8px 0 4px;padding:0;border:0}.hurt legend{padding:0 0 6px}.hurt label{flex:1;display:flex;align-items:center;gap:8px;height:42px;padding:0 12px;border:1.5px solid var(--sand);border-radius:11px;cursor:pointer}.hurt label.on{border-color:var(--ink);background:var(--picked)}.hurt input,.offer .hurt input{width:17px;height:17px;padding:0;border:2px solid currentColor;border-radius:50%;background:none}.hurt input:checked{background:radial-gradient(circle,currentColor 42%,transparent 50%)}
+.plans .only{display:block;padding:9px 12px;font-size:15px;font-weight:700}.pick small{margin-left:4px;font-size:14px;font-weight:400;color:var(--soft)}.pick .cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pick b{white-space:nowrap}
+dialog.wide{width:min(1120px,calc(100vw - 40px));padding:24px 28px 20px}
+.fullchart{--row:50px;--bar:18px;margin-top:16px}
+.fullchart li,.axis{display:grid;grid-template-columns:168px minmax(0,1fr) 128px 118px;gap:16px;align-items:center}
+.axis{height:26px;font-size:13.5px;font-weight:600;color:var(--soft)}.axis div{position:relative;height:20px}.axis .first{transform:none!important}.axis div span{position:absolute;transform:translateX(-50%);font-weight:500;white-space:nowrap}
+.fullchart li{height:var(--row);border-top:1px solid var(--line)}.fullchart li>b{font-size:15px;font-weight:650;line-height:1.25}.fullchart small{display:block;font-size:13.5px;font-weight:400;color:var(--soft)}.fullchart .was{color:var(--soft)}
+.fullchart .week{top:0;bottom:0;border-left:1px solid var(--line)}.fullchart .planned{top:calc((var(--row) + var(--bar))/2 + 3px);height:5px;border-radius:3px;background:var(--sand)}
+.fullchart .lane em{font-size:14px}.foot{margin-top:14px;color:var(--soft)}
+
+/* Before there is a plan, or when it cannot be read */
+.alone{grid-template:1fr/minmax(0,1fr);place-items:center}.alone .card{display:grid;justify-items:start;gap:12px;width:min(560px,100%);padding:26px 30px 30px}.alone h1{margin-top:6px;text-wrap:balance}.alone p{font-size:15px;line-height:1.5;text-wrap:pretty}
+.alone .felt{display:grid;place-items:center;width:128px;height:72px;margin:10px 0 2px}.alone .face{width:42px;height:25px}
+
+/* Five or more days make narrow blocks: the name and the answer matter more than the face. */
+.blocks>.block{container-type:inline-size}@container (max-width:150px){.block .face{display:none}}
+
+/* No offers yet: the cards end where their text ends */
+.open .ideas,.open .rail .log{flex:none}
+
+/* The panel on a task */
+.panel{display:grid;gap:12px;max-width:420px;padding:16px 18px 18px}.panel header{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}.panel .logo{height:21px}.panel header span{padding-left:10px;border-left:1.5px solid var(--sand)}
+body:has(.panel){background-size:100% 170px}.panel h1{margin:2px 0 0;font-size:21px;line-height:1.25;text-wrap:pretty}.panel .three{margin:4px 0 0}.panel .three .btn{padding:0 8px}.panel dl{display:grid;gap:2px;padding-top:12px;border-top:1px solid var(--line)}.panel dt{font-size:13.5px;font-weight:600;color:var(--soft)}.panel dd+dt{margin-top:8px}.panel form{display:grid;gap:6px}.panel form select,.panel form input{height:42px;width:100%;padding:0 10px;border:1.5px solid var(--sand);border-radius:10px;background:var(--field)}.panel label{font-weight:600}.panel .foot{margin:0}
+
+@media (max-width:1180px){.dash{grid-template-columns:minmax(0,1fr) 300px;padding:18px 20px}.tiles{grid-template-columns:repeat(3,1fr)}.tile.loud{grid-column:1/-1}h1{font-size:22px}.recovery .detail,.plans .detail,.answers .detail,.log .detail{display:none}.under .person:before{top:-36px;height:50px}
+ .rows{display:block}.rows h3{display:none}.track .marker span,.track .goal span,.block p>.ico{display:none}.block{padding:9px 10px}.block .who span{display:none}
+ .answers table{table-layout:fixed}.answers td,.answers th{padding-right:10px}.answers tbody td{padding-top:5px;padding-bottom:5px}.answers th:nth-child(1){width:94px}.answers th:nth-child(3){width:156px}.answers th:nth-child(4){width:70px}.answers th:nth-child(5),.answers .ifno{width:150px}.worth{white-space:normal}.badge{padding:3px 8px 3px 6px;font-size:13px}
+ .plans label{line-height:1.2}.changes td,.changes th{padding-right:8px;white-space:normal!important}.changes small{display:block}.fullchart li,.axis{grid-template-columns:140px minmax(0,1fr) 116px;gap:12px}.fullchart .was,.axis>:last-child{display:none}}
+@media (max-width:900px){.dash{grid-template-columns:minmax(0,1fr)}.under .person:before{top:-22px;height:36px}.line1{flex-wrap:wrap}.jira{margin-left:0}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* The narrow rules above are for the dashboard. The panel has room for the days and the sign. */
+.panel .block .who span{display:inline}.panel .block p>.ico{display:block}.panel .block{padding:10px 16px 11px}
