@@ -88,6 +88,7 @@ export const planKey = (id: string) => `plan:${id}`;
 const rescueKey = (id: string, version: number) => `rescue:${id}:${version}`;
 const headKey = (id: string) => `rescue-head:${id}`;
 const activeKey = (plan: string) => `active:${plan}`;
+const placeKey = (plan: string, after: string | null) => `next:${plan}:${after ?? 'none'}`;
 const optionsKey = (task: TaskId) => `options:${task}`;
 /** Plans that live in a project, and plans that look at any task of a project. */
 export const plansIn = (project: string) => `plans:${project}`;
@@ -143,14 +144,35 @@ export async function writeRescue(store: Store, record: RescueRecord, at: number
 export const underWay = (rescue: RescueRecord | null): TaskEdit[] =>
   (!rescue?.busy ? [] : rescue.busy.what === 'save' ? rescue.edits : rescue.edits.map(flip));
 
+/** The plan's last rescue, whatever became of it. */
 export async function readCurrent(store: Store, plan: string): Promise<RescueRecord | null> {
   const id = await readActive(store, plan);
   return (id && (await readRescue(store, id))) || null;
 }
-export const readActive = (store: Store, plan: string) => store.get<string>(activeKey(plan));
-export const setActive = (store: Store, plan: string, rescue: string) => store.set(activeKey(plan), rescue);
-export const claimActive = (store: Store, plan: string, rescue: string) => store.claim(activeKey(plan), rescue);
-export const clearActive = (store: Store, plan: string) => store.remove([activeKey(plan)]);
+const readActive = (store: Store, plan: string) => store.get<string>(activeKey(plan));
+
+/**
+ * A plan has one rescue at a time. Each one takes the place right after the one before it, and a place can be
+ * taken only once, so of two starts at the same moment one loses. `active:` only says where the last one is.
+ */
+export async function takePlace(store: Store, plan: string, after: string | null, rescue: string): Promise<{ first: string | null }> {
+  if (await store.claim(placeKey(plan, after), rescue)) { await store.set(activeKey(plan), rescue); return { first: null }; }
+  // Whoever was faster may have died before saying so.
+  const first = (await rescuesOf(store, plan, after)).at(-1)!;
+  await store.set(activeKey(plan), first);
+  return { first };
+}
+async function rescuesOf(store: Store, plan: string, after: string | null = null): Promise<string[]> {
+  const ids: string[] = [];
+  for (let next = await store.get<string>(placeKey(plan, after)); next; next = await store.get<string>(placeKey(plan, next))) ids.push(next);
+  return ids;
+}
+export const forgetRescue = async (store: Store, rescue: string) => store.remove([...(await store.list(`rescue:${rescue}:`)), headKey(rescue)]);
+export async function forgetRescues(store: Store, plan: string) {
+  const ids = await rescuesOf(store, plan);
+  for (const id of ids) await forgetRescue(store, id);
+  await store.remove([activeKey(plan), ...[null, ...ids].map((id) => placeKey(plan, id))]);
+}
 
 export const readOptions = async (store: Store, tasks: TaskId[]): Promise<Option[]> =>
   [...(await store.getMany<Option[]>(tasks.map(optionsKey))).values()].flat();

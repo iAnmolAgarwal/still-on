@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
-import { allAgree, asking, late, launch, ok, problem, say } from './launch';
+import type { Caller } from '../../src/ports';
+import { allAgree, asking, late, launch, ok, problem, say, type Launch } from './launch';
 
 describe('asking people', () => {
   it('puts one question on the task of each affected owner, once, and tells Jira to notify them', async () => {
@@ -199,6 +200,69 @@ describe('when Jira changes after people agreed', () => {
     const { conflicts } = await ok('preview', l.as('boss'), { rescue: rescue.id });
     expect(conflicts).toEqual([{ task: 'KET-3', field: 'owner', expected: 'cara', now: 'dan' }]);
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!.version).toBe(rescue.version);
+  });
+});
+
+describe('one rescue at a time', () => {
+  /** Two people start at the same moment: the first one waits right after its nth claim in storage until the second is done. */
+  const together = async (l: Launch, n: number) => {
+    const { result } = await ok('tryslip', l.as('boss'), { plan: l.plan, slip: late });
+    if (result.kind !== 'plans') throw new Error('expected plans');
+    const start = (caller: Caller) => handle('startRescue', caller, { plan: l.plan, slip: late, repair: result.repairs[0]!.id });
+    const first = l.as('boss');
+    const { store } = first.world;
+    let claims = 0;
+    let second: Awaited<ReturnType<typeof start>> | undefined;
+    first.world = { ...first.world, store: { ...bound(store), claim: async (k, v) => { const won = await store.claim(k, v); if (++claims === n) second = await start(l.as('dan')); return won; } } };
+    return [await start(first), second!];
+  };
+  const bound = (s: Caller['world']['store']): Caller['world']['store'] => ({ get: (k) => s.get(k), getMany: (k) => s.getMany(k), set: (k, v) => s.set(k, v), claim: (k, v) => s.claim(k, v), remove: (k) => s.remove(k), list: (p) => s.list(p) });
+  const checkOne = async (l: Launch, replies: Awaited<ReturnType<typeof together>>, comments: number) => {
+    const won = replies.filter((r) => r.ok);
+    expect(won).toHaveLength(1);
+    const id = won[0]!.ok && won[0]!.data.rescue.id;
+    expect(replies.find((r) => !r.ok)).toMatchObject({ problem: { code: expect.stringMatching(/stale|bad-input/) } });
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toMatchObject({ id, stage: 'asking' });
+    expect(l.jira.comments('KET-2').filter((c) => c.includes('Could'))).toHaveLength(comments);
+    expect(new Set([...l.store.data.keys()].filter((k) => k.startsWith('rescue-head:'))).size).toBe(comments);
+  };
+
+  it.each([1, 2])('starts only one when two people start at the same moment (paused after claim %i)', async (n) => {
+    const l = await launch();
+    await checkOne(l, await together(l, n), 1);
+  });
+
+  it.each([1, 2])('does so too when an older rescue was dropped before (paused after claim %i)', async (n) => {
+    const l = await launch();
+    const old = await asking(l);
+    await ok('drop', l.as('boss'), { rescue: old.id, version: old.version });
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toBeNull();
+    await checkOne(l, await together(l, n), 2);
+  });
+
+  it('goes on with a rescue whose start died before the plan knew about it', async () => {
+    const l = await launch();
+    const { result } = await ok('tryslip', l.as('boss'), { plan: l.plan, slip: late });
+    if (result.kind !== 'plans') throw new Error('expected plans');
+    const dying = l.as('boss');
+    const { store } = dying.world;
+    dying.world = { ...dying.world, store: { ...bound(store), set: (k, v) => (k.startsWith('active:') ? new Promise(() => {}) : store.set(k, v)) } };
+    const asked = { plan: l.plan, slip: late, repair: result.repairs[0]!.id };
+    void handle('startRescue', dying, asked);
+    await new Promise((done) => setTimeout(done, 15));
+    expect(await problem('startRescue', l.as('dan'), asked)).toMatchObject({ code: 'stale', latest: { stage: 'asking', startedBy: 'boss' } });
+    const { rescue } = await ok('startRescue', l.as('boss'), asked);
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!.id).toBe(rescue.id);
+    expect(l.jira.comments('KET-2')).toHaveLength(1);
+  });
+
+  it('keeps showing the running rescue when somebody undoes an older one', async () => {
+    const l = await launch();
+    const first = await allAgree(l, await asking(l));
+    const { rescue: saved } = await ok('save', l.as('boss'), { rescue: first.id, version: first.version });
+    const second = await asking(l, { task: 'KET-3', days: 2 });
+    await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toMatchObject({ id: second.id });
   });
 });
 

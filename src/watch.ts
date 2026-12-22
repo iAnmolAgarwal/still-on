@@ -4,7 +4,7 @@ import { PlanError, solve } from './engine';
 import { ask } from './jira';
 import { look, notice, toPlan } from './plan';
 import { path, type Caller, type World } from './ports';
-import { plansIn, plansWatching, readActive, readPlanRecord, readRescue } from './records';
+import { plansIn, plansWatching, readCurrent, readPlanRecord } from './records';
 import { JiraRefused, Stop } from './trouble';
 import { clean, daysText, doc, say } from './words';
 
@@ -18,8 +18,7 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
   const { store } = caller.world;
   const record = await readPlanRecord(store, id);
   if (!record) return [];
-  const active = await readActive(store, id);
-  const rescue = active && (await readRescue(store, active));
+  const rescue = await readCurrent(store, id);
   // People are already dealing with it, or Still On is changing the dates itself.
   if (rescue && ['choosing', 'asking', 'agreed'].includes(rescue.stage) || (rescue && rescue.busy)) return [];
   try {

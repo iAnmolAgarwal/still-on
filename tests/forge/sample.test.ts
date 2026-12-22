@@ -204,7 +204,15 @@ describe('the sample launch', () => {
     const s = empty();
     s.jira.task('KET-1', { summary: 'Mine' });
     const mine = s.jira.snapshot();
-    await add(s);
+    const { plan } = await add(s);
+    // With two rescues in its history: one dropped, one running.
+    const slip = { task: (await ok('readPlan', s.as('boss'), { plan })).plan.tasks.find((t) => t.title === 'Print the boxes')!.id, days: 4 };
+    for (const last of [false, true]) {
+      const { result } = await ok('tryslip', s.as('boss'), { plan, slip });
+      if (result.kind !== 'plans') throw new Error(result.kind);
+      const { rescue } = await ok('startRescue', s.as('boss'), { plan, slip, repair: result.repairs[0]!.id });
+      if (!last) await ok('drop', s.as('boss'), { rescue: rescue.id, version: rescue.version });
+    }
     await remove(s);
     expect(s.jira.snapshot()).toEqual(mine);
     expect([...s.store.data.keys()].filter((k) => !/^(fields|plans:|watching:)/.test(k))).toEqual([]);

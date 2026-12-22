@@ -11,7 +11,7 @@ import { path, type Caller } from './ports';
 import { same } from './same';
 import { addSample, removeSample } from './sample';
 import {
-  addTo, clearActive, claimActive, flip, plansIn, plansWatching, readCurrent, readOptions, readRescue, setActive,
+  addTo, flip, forgetRescue, plansIn, plansWatching, readOptions, readRescue, takePlace,
   writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
 import { agreements, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, recalculate, slipText, upToDate, waitingFor } from './rescue';
@@ -145,7 +145,7 @@ const readPlan: Handler<'readPlan'> = async (caller, asked) => {
   const view = await openPlanInside(caller, asked.plan);
   const { plan, notes } = planAndNotes(view);
   const slips = notice(view);
-  const { rescue } = view;
+  const rescue = view.rescue && !['undone', 'dropped'].includes(view.rescue.stage) ? view.rescue : null;
   const options = await optionsFor(caller, view, plan, slips);
   const show = hider(view, mergeOptions(rescue ? everyOption(rescue) : [], options));
   return {
@@ -171,6 +171,9 @@ const tryslip: Handler<'tryslip'> = async (caller, asked) => {
   return { result: show.result(result), options, ...(displaced.length ? { displaced } : {}), ...incompleteNote(view) };
 };
 
+/** People can still answer it, or it can be saved. */
+const isOpen = (r: RescueRecord) => ['choosing', 'asking', 'agreed'].includes(r.stage);
+
 const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   const view = await openPlanInside(caller, asked.plan);
   const { store, now } = caller.world;
@@ -185,10 +188,11 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   if (result.kind === 'on-track') throw stop('bad-input', 'The date still holds with this delay, so there is nothing to ask anybody.');
   const chosen = result.kind === 'plans' ? result.repairs.find((r) => r.id === asked.repair) : undefined;
 
-  const running = await readCurrent(store, view.record.id);
-  if (running && !['saved', 'undone', 'dropped'].includes(running.stage)) {
-    // The same request again, for example after a lost reply.
-    if (running.slip.task === slip.task && running.slip.days === slip.days && running.startedBy === caller.person && running.chosen?.id === asked.repair && !running.answers.length) return finishStart(caller, view, plan, running, result);
+  const running = view.rescue;
+  // The same request again, for example after a lost reply.
+  const isThis = (r: RescueRecord) => isOpen(r) && r.slip.task === slip.task && r.slip.days === slip.days && r.startedBy === caller.person && r.chosen?.id === asked.repair && !r.answers.length;
+  if (running && isOpen(running)) {
+    if (isThis(running)) return finishStart(caller, view, plan, running, result);
     throw stop('bad-input', `People are already being asked about this plan, because ${slipText(running.slip, namesFrom(plan))}. Finish or drop that first.`);
   }
   if (!chosen) throw stop('bad-input', 'That plan no longer works, because something changed in Jira. Look at the plans again and pick one.');
@@ -201,13 +205,15 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
     ],
     facts: factsOf(view), asked: [], edits: [], told: [],
   };
-  if (!(await claimActive(store, record.plan, record.id))) {
-    const first = await readCurrent(store, record.plan);
-    if (first && !['saved', 'undone', 'dropped'].includes(first.stage)) throw new Stop({ code: 'stale', text: 'Somebody else just started asking about this plan.', latest: hider(view, everyOption(first)).rescue(first) });
-    await setActive(store, record.plan, record.id);
-  }
-  // Its id is new, so nobody can have written this version before.
+  // Its id is new, so nobody can have written this version before. Nobody can find it either until it has its place.
   const written = (await writeRescue(store, record, now().getTime()))!;
+  const { first } = await takePlace(store, record.plan, running?.id ?? null, record.id);
+  if (first) {
+    await forgetRescue(store, record.id);
+    const theirs = (await readRescue(store, first))!;
+    if (isThis(theirs)) return finishStart(caller, view, plan, theirs, result);
+    throw new Stop({ code: 'stale', text: 'Somebody else just started asking about this plan.', latest: hider(view, everyOption(theirs)).rescue(theirs) });
+  }
   return finishStart(caller, view, plan, written, result);
 };
 async function finishStart(caller: Caller, view: View, plan: Plan, record: RescueRecord, result: RepairResult) {
@@ -520,7 +526,6 @@ const undo: Handler<'undo'> = async (caller, asked) => {
     ...rest, stage: 'undone',
     log: [...mine.log, { at, who: caller.person, tasks: kept, text: conflicts.length ? `Undid the save. Left alone, because somebody changed it since: ${conflicts.map((c) => `${c.task} (${c.field})`).join(', ')}.` : 'Undid the save. Jira is as it was before.' }],
   });
-  await clearActive(world.store, record.plan);
   await few([...new Set(record.edits.map((e) => e.task))], (task) => comment(caller, task, `undone:${record.id}`, doc(
     [say('Still On undid the saved change.')], record.edits.filter((e) => e.task === task && !conflicts.some((c) => c.task === e.task && c.field === e.field)).map((e) => editText(flip(e), names)),
   )).catch(() => undefined));
@@ -537,7 +542,6 @@ const drop: Handler<'drop'> = async (caller, asked) => {
   if (record.stage === 'saved' || record.stage === 'undone') throw stop('bad-input', record.stage === 'saved' ? 'This is already saved. Undo it instead.' : 'This was already undone.');
   await clearOwed(caller, view);
   const next = await advance(caller, view, { ...record, stage: 'dropped', log: [...record.log, { at: caller.world.now().toISOString(), who: caller.person, text: 'Dropped. Nothing in Jira was changed.' }] });
-  await clearActive(caller.world.store, record.plan);
   return hider(view, everyOption(next)).rescue(next);
 };
 

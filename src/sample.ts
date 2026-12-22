@@ -10,7 +10,7 @@ import { firstLaunchDay, sampleLaunch, type Sample } from './engine';
 import { ask, blockType, fetchTasks, few, findFields, link, MARK, myPermissions, searchTasks, type Mark, type Seen } from './jira';
 import { dayIn } from './plan';
 import { path, type Caller } from './ports';
-import { addTo, clearActive, plansIn, plansWatching, takeFrom, writeOptions, writePlanRecord, planKey, readActive } from './records';
+import { addTo, forgetRescues, plansIn, plansWatching, takeFrom, writeOptions, writePlanRecord, planKey } from './records';
 import { explain, JiraRefused, stop } from './trouble';
 import { dayFrom } from './valid';
 
@@ -268,10 +268,8 @@ export async function removeSample(caller: Caller): Promise<{ removed: number; l
   // The search can still list what was just deleted, so what it finds is read once more.
   const { tasks: labelled } = await searchTasks(caller, 'user', `project = "${project}" AND labels = "${SAMPLE_LABEL}"`, 200);
   const unsure = (await fetchTasks(caller, 'user', labelled.map((t) => t.key))).filter((t) => !kept.some((k) => k.key === t.key));
-  const rescue = await readActive(store, state.id);
   await few(Object.values(state.keys), (task) => writeOptions(store, task, []));
-  if (rescue) await store.remove(await store.list(`rescue:${rescue}:`).then((keys) => [...keys, `rescue-head:${rescue}`]));
-  await clearActive(store, state.id);
+  await forgetRescues(store, state.id);
   await store.remove([planKey(state.id), stateKey(project)]);
   if (kept.length || unsure.length) {
     const one = kept.length + unsure.length === 1;
