@@ -26,6 +26,13 @@ describe('after a task was skipped', () => {
     expect((await slip(l, 'KET-2', 1)).result.kind).not.toBe('on-track');
   });
 
+  it('still sees it after somebody closes the skipped task, which is what people do with work they dropped', async () => {
+    const l = await savedWithSkip();
+    l.jira.get('KET-3').status = 'done';
+    // Printing alone would still end on the day of the launch. Only the launch waiting for it makes the plan late.
+    expect((await slip(l, 'KET-2', 1)).result).toMatchObject({ without: { daysLate: 1 } });
+  });
+
   it('passes on the waiting through several skipped tasks in a row', async () => {
     const l = await launch();
     for (const key of ['KET-2', 'KET-3']) l.jira.get(key).labels = ['skipped-by-still-on'];

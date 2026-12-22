@@ -203,8 +203,8 @@ function pastSkipped(view: View, keys: TaskId[]): TaskId[] {
     if (!task?.skipped) { found.add(key); continue; }
     if (passed.has(key)) continue;
     passed.add(key);
-    // A finished task has had its turn, so what it once waited for no longer matters.
-    if (task.status !== 'done') queue.push(...task.blockers.map((b) => b.key));
+    // Also when it is closed by now. People close what they dropped, and that finishes nothing before it.
+    queue.push(...task.blockers.map((b) => b.key));
   }
   return [...found].sort();
 }
