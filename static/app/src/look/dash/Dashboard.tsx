@@ -11,7 +11,7 @@ import { Ideas, ideaKey, ideasTitle, OfferSheet, PickIdea, type Offered } from '
 import { chainOf, chartOf, factsOf, ideasOf, keyOf, openRows, peopleOf, withOthers } from './model';
 import { Pick, Plans } from './Plans';
 import { Recovery } from './Recovery';
-import { afterNo, answersNote, bare, clock, curly, dateNote, daysOf, dayMonth, editRows, everyone, goalName, happened, headline, launches, moneyNote, remindFrom, sinceWhen, unpriced, wonNote } from './say';
+import { afterNo, answersNote, bare, clock, curly, dateNote, daysOf, dayMonth, editRows, everybody, everyone, goalName, happened, headline, launches, moneyNote, remindFrom, sinceWhen, unpriced, wonNote } from './say';
 import { Schedule } from './Schedule';
 import { Partial } from './States';
 import { Button, Card, Icon, Logo, Tile, type IconName } from './ui';
@@ -105,7 +105,7 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
     return <><h3>{`You’re waiting for ${both}.`}</h3>
       <p>{sinceWhen(rescue, missing, names)}</p>
       <Button kind="main" off={busy || tooSoon} onClick={() => void remind()}>{tooSoon ? `You can send a reminder from ${clock(again)}` : <>Send {missing.length === 1 ? names.person(missing[0]) : 'them'} a reminder{arrow}</>}</Button>
-      <p>{sure ? <>You’ll lose the answers so far. <Button kind="link" onClick={() => void drop()}>Stop asking</Button> <Button kind="link" onClick={() => setSure(false)}>Keep going</Button></> : <>No task date changes until everyone says yes. <Button kind="link" onClick={() => setSure(true)}>Choose another plan</Button></>}</p></>;
+      <p>{sure ? <>You’ll lose the answers so far. <Button kind="link" onClick={() => void drop()}>Stop asking</Button> <Button kind="link" onClick={() => setSure(false)}>Keep going</Button></> : <>No task date changes until {everybody(rescue)} says yes. <Button kind="link" onClick={() => setSure(true)}>Choose another plan</Button></>}</p></>;
   };
 
   const kept = `${goalName(plan)} ${late === 0 ? 'stays on' : 'would be on'} ${shortDay(facts.now.finish, plan.today)}.`, all4 = facts.without.daysLate;

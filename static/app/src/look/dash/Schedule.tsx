@@ -57,7 +57,7 @@ export function Schedule({ chain, full, names, delay, late, agreed, change, chil
       {children}
       <Chain chain={chain} late={delay} names={names} change={change} />
       {open && <Sheet label="The full schedule" wide close={() => setOpen(false)}>
-        <p>{agreed ? 'The thick bars show the plan everyone said yes to.' : `The thick bars show each task with the delay${won ? ' and every yes so far' : ''}.`} The thin bars show your original plan.</p>
+        <p>{agreed ? 'The thick bars show your agreed plan.' : `The thick bars show each task with the delay${won ? ' and every yes so far' : ''}.`} The thin bars show your original plan.</p>
         <div className="fullchart">
           <div className="axis" aria-hidden="true"><span>Task</span><div>{full.weeks.map((w) => <span key={w.at} className={w.at ? '' : 'first'} style={{ left: `${(w.at / full.size) * 100}%` }}>{short(w.day)}</span>)}</div><span>{agreed ? 'Agreed plan' : 'With the delay'}</span><span>Original plan</span></div>
           <ul>{full.bars.map((b, i) => (

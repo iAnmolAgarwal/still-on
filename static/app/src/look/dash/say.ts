@@ -20,6 +20,9 @@ export const bare = (task: string) => curly(task.replace(/^“|”$/g, ''));
 export const requestOf = (o: Option, names: Names, repair: Repair | null) => curly(o.how?.trim() ? request(o, names, repair?.schedule) : digits(request(o, names, repair?.schedule)));
 export const everyone = (ids: string[], names: Names) => list([...new Set(ids)].map((p) => names.person(p)));
 
+/** After a no, only the people in the new plan have to agree, so "everyone" alone would not be true. */
+export const everybody = (rescue: Rescue | null) => (rescue?.answers.some((a) => a.verdict === 'no') ? 'everyone in this plan' : 'everyone');
+
 /** What the date is called: the task it hangs on, or the plan's own name when there are several. */
 export const goalName = (plan: Plan) => curly((plan.goal.needs.length === 1 && plan.tasks.find((t) => t.id === plan.goal.needs[0])?.title) || plan.title);
 
@@ -27,7 +30,7 @@ export interface Moment { ideas: Idea[]; earliestShort: number; /** Who the plan
 export function headline(plan: Plan, facts: Facts, late: string, rescue: Rescue | null, possible: boolean, { ideas, earliestShort, offer, no }: Moment): string {
   const date = dayMonth(plan.goal.date);
   if (rescue?.stage === 'saved') return `You’re still on for ${date}, and Jira has the new dates.`;
-  if (rescue?.stage === 'agreed') return `Everyone said yes. You’re still on for ${date}.`;
+  if (rescue?.stage === 'agreed') return `${capital(everybody(rescue))} said yes. You’re still on for ${date}.`;
   if (facts.now.daysLate === 0) return facts.without.daysLate === 0 ? `You still make ${date}, even with this delay.` : `You make ${date} with these changes.`;
   if (!rescue && !possible && ideas.length) { const more = earliestShort < facts.without.daysLate; return `You’re ${more ? 'still ' : ''}${workingDays(earliestShort)} short of ${date}. One ${more ? 'more ' : ''}yes could win ${earliestShort === 1 ? 'it' : 'them'} back.`; }
   if (rescue && !possible && ideas.length && no) return `${no} said no, but another yes could still save ${date}.`;
@@ -45,8 +48,8 @@ export const launches = (plan: Plan) => (/launch/i.test(goalName(plan)) ? 'launc
 
 export function wonNote(facts: Facts, rows: Row[], names: Names): string {
   const on = rows.filter((r) => r.under && r.status === 'waiting').map((r) => r.person);
-  if (facts.conditional && on.length) return `${facts.conditional} more ${facts.conditional === 1 ? 'depends' : 'depend'} on ${everyone(on, names)}.`;
-  return facts.won === facts.without.daysLate ? '' : facts.won ? `You still need ${facts.open} more.` : 'You have none for certain yet.';
+  if (facts.conditional && on.length) return `${facts.conditional} more ${facts.conditional === 1 ? 'needs' : 'need'} ${everyone(on, names)}.`;
+  return facts.won === facts.without.daysLate ? '' : facts.won ? `You still need ${facts.open} more.` : 'No day is certain yet.';
 }
 export function answersNote(rows: Row[], nos: string[] = []): string {
   const said = rows.filter((r) => r.status !== 'waiting'), on = said.filter((r) => r.status === 'if').length;

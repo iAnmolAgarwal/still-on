@@ -6,7 +6,7 @@ import { question } from '../story';
 import { costs, howElse, inTitles, namesOf, shortDay } from '../words';
 import { AnswerForm } from './AnswerForm';
 import type { Status } from './model';
-import { curly, daysOf, digits, everyone, requestOf } from './say';
+import { curly, daysOf, digits, everybody, everyone, requestOf } from './say';
 import { Button, Face, Logo, Sign } from './ui';
 
 type Task = Api['readTask']['reply'];
@@ -27,7 +27,7 @@ export function TaskPanel({ world, task, me }: { world: Pick<World, 'call'>; tas
   if (sent) {
     const { answer, option } = sent, status: Status = answer.verdict === 'yes' ? 'yes' : answer.verdict === 'counter' ? 'if' : 'idle';
     return frame(title, <><Block status={status} title={answer.person === me ? 'Your answer' : `${names.person(answer.person)}’s answer`} size={answer.verdict === 'no' ? undefined : size(option)} says={answer.verdict === 'yes' ? 'The answer is yes' : answer.verdict === 'no' ? 'The answer is no' : 'Yes, with a condition'} />
-      <h1 role="status">{answer.verdict === 'yes' && option.change.kind === 'shorten' ? `Thank you. That helps by ${daysOf(option.change.days)}.` : 'Thank you. The others can see your answer now.'}</h1><p>You don’t have to do anything else for now. Dates in Jira change only after everyone says yes.</p><Button kind="line" onClick={() => { setSent(null); void load(); }}>Done</Button></>);
+      <h1 role="status">{answer.verdict === 'yes' && option.change.kind === 'shorten' ? `Thank you. That helps by ${daysOf(option.change.days)}.` : 'Thank you. The others can see your answer now.'}</h1><p>You don’t have to do anything else for now. Dates in Jira change only after {everybody(q?.rescue ?? null)} says yes.</p><Button kind="line" onClick={() => { setSent(null); void load(); }}>Done</Button></>);
   }
   const open = q ? q.option.ask.filter((p) => q.repair.toAsk.includes(p)) : [], waiting = open.length ? open : q?.option.ask.includes(me) ? [me] : [], person = waiting.find((p) => p === me) ?? waiting.find((p) => p.startsWith('demo:'));
   const own = plan.tasks.find((t) => t.id === task), part = data.incomplete && <p className="said">{curly(data.incomplete)}</p>;
@@ -53,5 +53,5 @@ export function TaskPanel({ world, task, me }: { world: Pick<World, 'call'>; tas
     <AnswerForm key={q.option.id} plan={plan} rescue={q.rescue} option={q.option} person={person} names={names} busy={busy} problem={problem} send={(a) => void send(a)} own={mine} />
     <dl>{how && <><dt>How</dt><dd>{curly(how)}.</dd></>}<dt>What it takes</dt><dd>{curly(costs([q.option], names))}</dd></dl>
     {part}
-    <p className="foot">Dates in Jira change only after everyone says yes.</p></>);
+    <p className="foot">Dates in Jira change only after {everybody(q?.rescue ?? null)} says yes.</p></>);
 }
