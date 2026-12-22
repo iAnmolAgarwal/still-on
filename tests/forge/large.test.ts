@@ -13,6 +13,14 @@ async function grow(l: Launch, rescue: { id: string; version: number }, bytes: n
   await l.store.set(key, { ...record, log: [...record.log, { at: '2027-01-04T09:00:00.000Z', who: 'plan-b', text: 'ü'.repeat(Math.floor(pad / 2)) }] });
 }
 
+it('counts a task that many others wait for only once', async () => {
+  const l = await launch(({ jira }) => {
+    jira.project('INFRA').task('INFRA-1', { summary: 'Move the servers', assignee: 'ops', start: '2027-01-04', due: '2027-01-05' });
+    for (let i = 6; i <= 400; i++) jira.task(`KET-${i}`, { assignee: 'zoe', start: '2027-01-20', due: '2027-01-21', blockedBy: ['INFRA-1'] });
+  });
+  expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).plan.tasks.some((t) => t.id === 'INFRA-1')).toBe(true);
+});
+
 it('takes an answer after somebody changed 495 tasks at once, and says so in one line', async () => {
   const l = await launch(({ jira }) => {
     jira.person('zoe', 'Zoe '.repeat(15).trim());
