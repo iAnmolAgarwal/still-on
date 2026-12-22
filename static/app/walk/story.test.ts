@@ -112,7 +112,7 @@ describe('the sample launch, from an empty project', () => {
 
 it('the loop of somebody who installs it: a launch day, a delay they report, a no, saved, undone, removed', async () => {
   const j = jira(), s = await show(j, { launch: '2027-03-18' }), ready = () => s.app.locator('.dash[aria-busy=false]').waitFor();
-  await addSample(s); expect(await lateDate(s)).toBe('Wed 24 March');
+  await addSample(s); expect(await lateDate(s)).toBe('Wed 24 March'); expect(await text(s, 'h1')).toMatch(/Print the boxes/);
   const before = j.jira.snapshot();
   await press(s, 'Change'); await press(s, 'One day less'); await expect.poll(() => lateDate(s)).toBe('Tue 23 March'); await ready();
   await press(s, 'One day more'); await expect.poll(() => lateDate(s)).toBe('Wed 24 March'); await ready();
@@ -246,6 +246,13 @@ describe('when something is in the way', () => {
     j.jira.get('KET-2').due = '2027-01-14';
     const s = await show(j, { person: 'dan' }); await at.plans(s); await next(s); await s.app.locator('.problem').waitFor(); expect(await text(s, '.problem')).toMatch(/permission/);
     await s.close();
+  });
+  it('nobody may delete tasks here: the page says so before the sample is added, and removing it still works', async () => {
+    const j = jira((x) => { x.jira.projects.get('KET')!.cant = new Map([['boss', new Set(['DELETE_ISSUES'])]]); }), s = await show(j, {}, { wait: 300 });
+    await at.start(s); await sees(s, /You can’t delete tasks in this project/); await picture(s, '21 Nobody may delete tasks');
+    await press(s, 'Try it with a sample launch'); await sees(s, 'Your sample launch is on its way.'); expect(await text(s)).toMatch(/can’t delete tasks/); expect(await text(s)).not.toMatch(/You can remove them again/); await at.plans(s);
+    await press(s, 'Remove the sample'); await at.start(s); await sees(s, /The sample is gone from Still On, but 28 sample tasks stay in Jira/); await picture(s, '22 Removed, but the tasks stay');
+    await addSample(s); await s.close();
   });
   it('part of the plan is hidden: it says so, and shows no trace of it', async () => {
     const j = jira((x) => { five(x); x.jira.person('dan', 'Dan'); });

@@ -74,7 +74,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
     case 'adding': case 'removing': {
       const adding = screen.at === 'adding';
       return <Alone mood="waiting" say={adding ? 'Your sample launch is on its way.' : 'The sample is being removed.'}>
-        <p>{adding ? 'Still On is making real tasks in this project, about a made-up kettle launch with made-up people. You can remove them again.' : 'Still On deletes only the tasks that it made itself.'}</p>
+        <p>{adding ? `Still On is making real tasks in this project, about a made-up kettle launch with made-up people. ${curly(setup?.cantRemove ?? 'You can remove them again.')}` : setup?.cantRemove ? 'Still On forgets the sample. Its tasks stay in Jira.' : 'Still On deletes only the tasks that it made itself.'}</p>
         <progress aria-label={adding ? 'Adding the sample' : 'Removing the sample'} max={screen.total || 1} value={screen.total ? screen.done : undefined} />
         <p className="soft">{adding ? 'This takes a moment. If you leave this page, you can go on from here later.' : 'This takes a moment.'}</p></Alone>;
     }
@@ -82,8 +82,9 @@ export function Page({ backend: raw }: { backend: Backend }) {
     case 'start': return <>{notes}<Alone mood="waiting" say="Find out if your date is still on.">
       <p>Pick the task that is late, and you see which changes could save your date. The people they affect get a question, and Jira changes only when all of them have said yes.</p>
       {screen.problem && <p className="problem" role="alert">{curly(screen.problem.text)}</p>}
-      <div className="acts"><Button kind="main" off={!canEdit} onClick={() => void add()}>{screen.problem?.code === 'jira-down' ? 'Go on adding the sample' : 'Try it with a sample launch'}</Button><Button kind="link" off={!canEdit} onClick={() => put({ at: 'own' })}>Use your own tasks</Button></div>
-      {!canEdit && <p className="soft">You need permission to edit tasks in this project before you can add the sample or watch a date.</p>}</Alone></>;
+      <div className="acts"><Button kind="main" off={!canEdit} onClick={() => void add()}>{screen.problem?.code === 'jira-down' ? 'Go on adding the sample' : 'Try it with a sample launch'}</Button>{canEdit && <Button kind="link" onClick={() => put({ at: 'own' })}>Use your own tasks</Button>}</div>
+      {!canEdit && <p className="soft">You need permission to edit tasks in this project before you can add the sample or watch a date.</p>}
+      {setup?.cantRemove && <p className="soft">{curly(setup.cantRemove)}</p>}</Alone></>;
     case 'calm': {
       const { plan: p } = screen.read, first = firstTry(p);
       return frame(<Alone mood="yes" say={`You’re still on for ${dayMonth(p.goal.date)}.`}><p>None of the tasks behind “{curly(p.title)}” is late.</p>
