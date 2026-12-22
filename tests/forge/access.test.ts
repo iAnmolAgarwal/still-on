@@ -255,3 +255,15 @@ describe('without the right to edit', () => {
     expect(await now(l)).toMatchObject({ version: saved.version });
   });
 });
+
+it('lets nobody with a partial view remind, and keeps names of hidden work out of the history', async () => {
+  const l = await launch(secret);
+  await ok('readPlan', l.as('boss'), { plan: l.plan });
+  await ok('recordOption', l.as('boss'), faster);
+  const rescue = await asking(l);
+  l.clock.now += 2 * 3_600_000;
+  expect(await problem('remind', l.as('dan'), { rescue: rescue.id, version: rescue.version })).toMatchObject({ code: 'not-allowed' });
+  const next = await ok('remind', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+  expect(next.log.at(-1)!.text).toBe('Reminded Ben, Anna.');
+  expect(JSON.stringify((await now(l, 'dan')).log)).not.toMatch(/Reminded/);
+});

@@ -270,9 +270,10 @@ async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, o
 
 const HOUR = 3_600_000;
 const remind: Handler<'remind'> = async (caller, asked) => {
-  const { record: stored, view, show, checkVersion } = await openRescue(caller, asked.rescue, asked.version);
+  const { record: stored, view, checkVersion } = await openRescue(caller, asked.rescue, asked.version);
   checkVersion();
   if (!view.may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to remind people.');
+  if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to remind people.`);
   if (stored.stage !== 'asking') throw stop('bad-input', 'Nobody still has to answer.');
   const now = caller.world.now().getTime();
   const plan = toPlan(view);
@@ -285,7 +286,7 @@ const remind: Handler<'remind'> = async (caller, asked) => {
   const open = everyOption(record).filter((o) => waiting.some((w) => w.option === o.id));
   const people = [...new Set(waiting.map((w) => names.person(w.person)))];
   // Written first, so two people pressing the button at once send one reminder.
-  const next = await advance(caller, view, { ...record, asked: [...new Set([...record.asked, ...open.map((o) => o.id)])], nudgedAt: now, log: [...record.log, { at: new Date(now).toISOString(), who: caller.person, text: `Reminded ${show.repair(record.chosen!).toAsk.map((p) => names.person(p)).join(', ') || `${people.length} people`}.` }] });
+  const next = await advance(caller, view, { ...record, asked: [...new Set([...record.asked, ...open.map((o) => o.id)])], nudgedAt: now, log: [...record.log, { at: new Date(now).toISOString(), who: caller.person, tasks: open.flatMap((o) => tasksIn(o.change)), text: `Reminded ${people.join(', ')}.` }] });
   const known = (o: Option) => record.asked.includes(o.id);
   await postQuestions(caller, plan, next, open.filter(known), 'here is a friendly reminder: ');
   await postQuestions(caller, plan, next, open.filter((o) => !known(o)), '');
