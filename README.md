@@ -16,6 +16,8 @@ Still On is a Jira app that does this with you. The pictures show the sample tha
 
 ### 1. It shows what the delay does to your date
 
+If nobody does anything, the kettle launches on 24 March, four working days late.
+
 ### 2. It finds up to three ways to still make it
 
 You see what each one costs and what people would give up. You pick one.
