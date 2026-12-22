@@ -105,14 +105,17 @@ export async function takeFrom(store: Store, key: string, value: string) {
   if (list.includes(value)) await store.set(key, list.filter((v) => v !== value));
 }
 
-export const readPlanRecord = (store: Store, id: string) => store.get<PlanRecord>(planKey(id));
+/** The shape of the ids Still On makes. Storage throws on a key with other characters in it, so anything else is simply not found. */
+const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{1,40}$/i.test(id);
+export const readPlanRecord = async (store: Store, id: unknown) => (isId(id) ? store.get<PlanRecord>(planKey(id)) : undefined);
 export const writePlanRecord = (store: Store, record: PlanRecord) => store.set(planKey(record.id), record);
 
 /**
  * A rescue is a chain of numbered versions. Writing version n+1 fails if somebody already did,
  * which is what stops two people from overwriting each other. The head only says where to start looking.
  */
-export async function readRescue(store: Store, id: string): Promise<RescueRecord | undefined> {
+export async function readRescue(store: Store, id: unknown): Promise<RescueRecord | undefined> {
+  if (!isId(id)) return undefined;
   let version = (await store.get<number>(headKey(id))) ?? 1;
   let latest = await store.get<RescueRecord>(rescueKey(id, version));
   while (latest) {

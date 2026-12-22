@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as ai from '../../src/ai';
-import { allAgree, launch, ok } from './launch';
+import { allAgree, launch, ok, problem } from './launch';
 
 const slip = { task: 'print brochures', workingDaysLate: 2 };
 const bot = (l: Awaited<ReturnType<typeof launch>>, person = 'boss', project: string | null = 'KET') => l.as(person, project, 'ai');
@@ -53,6 +53,26 @@ describe('Rovo and outside AI agents', () => {
     expect(await ai.checkSlip(bot(l), { ...slip, plan: 'winter' })).toMatchObject({ ok: true, planTitle: 'Winter launch' });
     l.jira.project('NEW');
     expect(await ai.checkSlip(bot(l, 'boss', 'NEW'), slip)).toMatchObject({ ok: false, problem: expect.stringContaining('NEW has no Still On plan yet') });
+  });
+
+  it('open only plans of the project they were given, and survive any text as a plan name', async () => {
+    const l = await launch(({ jira }) => { jira.project('OTHER'); jira.task('OTHER-1', { assignee: 'dan', start: '2027-01-05', due: '2027-01-06' }); });
+    const other = await ok('createPlan', l.as('boss', 'OTHER'), { title: 'Another plan', date: '2027-01-15' });
+    for (const plan of ['Launch / January', other.id, 'x'.repeat(600), '"; drop']) {
+      expect(await ai.checkSlip(bot(l), { ...slip, plan }), plan).toMatchObject({ ok: false, problem: expect.stringContaining('No plan in KET fits'), next: expect.stringContaining('Autumn launch') });
+    }
+    expect(await ai.checkSlip(bot(l, 'boss', null), { task: 'KET-2', workingDaysLate: 2, plan: 'Launch / January' })).toMatchObject({ ok: false, problem: expect.stringContaining("can't find that plan") });
+    expect(await ai.checkSlip(bot(l, 'boss', null), { task: 'KET-2', workingDaysLate: 2, plan: l.plan })).toMatchObject({ ok: true });
+  });
+
+  it('learn nothing about plans in a project the person cannot open', async () => {
+    const l = await launch();
+    await ok('createPlan', l.as('boss'), { title: 'Winter launch', date: '2027-01-20' });
+    l.jira.projects.get('KET')!.hiddenFrom.add('dan');
+    const reply = await ai.checkSlip(bot(l, 'dan'), slip);
+    expect(reply).toMatchObject({ ok: false });
+    expect(JSON.stringify(reply)).not.toMatch(/Autumn|Winter|id000/);
+    expect(await problem('setup', l.as('dan'), {})).toMatchObject({ code: 'not-found' });
   });
 
   it('hand over text from tasks as data, on one line and marked as such', async () => {

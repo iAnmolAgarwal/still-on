@@ -217,6 +217,14 @@ describe('when Jira has a bad day', () => {
   });
 });
 
+it('answers any made-up id like one that does not exist', async () => {
+  const l = await launch();
+  for (const id of ['Launch / January', 'x'.repeat(600), '', '../plan', 7, null, { a: 1 }]) {
+    expect((await problem('readPlan', l.as('boss'), { plan: id as string })).code).toBe('not-found');
+    expect((await problem('preview', l.as('boss'), { rescue: id as string })).code).toBe('not-found');
+  }
+});
+
 it('never puts text from a task into a web address', async () => {
   const l = await launch();
   await problem('readTask', l.as('boss'), { task: 'KET-1/../../../myself?x=' });

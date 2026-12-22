@@ -29,7 +29,7 @@ async function findPlan(caller: Caller, wanted: string): Promise<Found | Said> {
     const found = match.length === 1 ? match[0] : !wanted && plans.length === 1 ? plans[0] : undefined;
     if (found) id = found.id;
     else if (!plans.length) return { ok: false, problem: `${caller.projectKey} has no Still On plan yet. ${missing.map((m) => m.text).join(' ')}`, next: 'Ask the person to open Still On in the project and make a plan or add the sample launch.' };
-    else if (!wanted || match.length > 1) return { ok: false, problem: 'It is not clear which plan is meant.', next: `Ask the person to choose, then call again with that plan: ${plans.map((p) => `${clean(p.title, 80)} (${p.id})`).join('; ')}.` };
+    else return { ok: false, problem: wanted && !match.length ? `No plan in ${caller.projectKey} fits "${clean(wanted, 60)}".` : 'It is not clear which plan is meant.', next: `Ask the person to choose, then call again with that plan: ${plans.map((p) => `${clean(p.title, 80)} (${p.id})`).join('; ')}.` };
   }
   if (!id) return { ok: false, problem: 'No project or plan was given.', next: 'Ask for the Jira project key, for example KET, and pass it as projectKey.' };
   const ready = await handle('readPlan', caller, { plan: id });

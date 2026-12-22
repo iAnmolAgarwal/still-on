@@ -63,6 +63,8 @@ const setup: Handler<'setup'> = async (caller) => {
     store.get<string[]>(plansIn(key)),
     searchTasks(caller, 'user', `project = "${key}" AND statusCategory != Done ORDER BY duedate ASC`, 100),
   ]);
+  // An AI can name any project, so the names of its plans are only for people who can open it.
+  if (!may.has('BROWSE_PROJECTS')) throw stop('not-found', "Still On can't find that project, or you don't have access to it.");
   const records = [...(await store.getMany<PlanRecord>((ids ?? []).map((id) => `plan:${id}`))).values()];
   const missing: Api['setup']['reply']['missing'] = [];
   const undated = open.tasks.filter((t) => !datesOf(t)).length;
@@ -299,7 +301,7 @@ async function hasComment(caller: Caller, task: TaskId, tag: string): Promise<bo
 }
 
 async function openRescue(caller: Caller, id: unknown, version: unknown, door: 'plan' | 'question' = 'plan') {
-  const record = typeof id === 'string' ? await readRescue(caller.world.store, id) : undefined;
+  const record = await readRescue(caller.world.store, id);
   if (!record) throw stop('not-found', "Still On can't find that rescue.");
   const view = await openPlan(caller, record.plan, record);
   const isAsked = everyOption(record).some((o) => o.ask.includes(caller.person));

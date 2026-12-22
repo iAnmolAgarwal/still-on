@@ -134,7 +134,7 @@ async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: Ta
 }
 
 export async function openPlan(caller: Caller, id: unknown, rescue?: RescueRecord): Promise<View> {
-  const record = typeof id === 'string' ? await readPlanRecord(caller.world.store, id) : undefined;
+  const record = await readPlanRecord(caller.world.store, id);
   const view = record && (await look(caller, record, rescue ?? (await readCurrent(caller.world.store, record.id))));
   // The same words whether the plan doesn't exist or is hidden, so nobody learns which.
   if (!view) throw stop('not-found', "Still On can't find that plan, or you don't have access to its project.");
