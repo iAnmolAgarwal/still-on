@@ -383,9 +383,8 @@ const answer: Handler<'answer'> = async (caller, asked) => {
 };
 
 /** What saving would write, and what moved in Jira since people agreed. */
-function compare(record: RescueRecord, view: View, plan: Plan) {
-  const at = view.today;
-  const conflicts: Conflict[] = changedTasks(record.facts, view).flatMap((key) => {
+function conflictsIn(record: RescueRecord, view: View): Conflict[] {
+  return changedTasks(record.facts, view).flatMap((key) => {
     const before = record.facts[key];
     const now = view.tasks.get(key);
     if (!before) return [{ task: key, field: 'end' as const, expected: null, now: now?.end ?? now?.start ?? null }];
@@ -397,8 +396,6 @@ function compare(record: RescueRecord, view: View, plan: Plan) {
     // Only the status changed: it has no field of its own in a conflict, so it is reported with the dates it affects.
     return found.length ? found : [{ task: key, field: 'end' as const, expected: before.end, now: now?.end ?? null }];
   });
-  const fresh = conflicts.length ? recalculate(catchUp(record, view, plan, at), view, plan, at).record : record;
-  return { conflicts, edits: editsFor(fresh, view, plan) };
 }
 
 const preview: Handler<'preview'> = async (caller, asked) => {
@@ -409,8 +406,9 @@ const preview: Handler<'preview'> = async (caller, asked) => {
   const ends = (keys: string | null) => keys?.split(' ').filter(sees).join(' ') || null;
   const moved = (list: Conflict[]) => list.filter((c) => sees(c.task)).map((c) => (c.field === 'link' ? { ...c, expected: ends(c.expected), now: ends(c.now) } : c)).filter((c) => c.field !== 'link' || c.expected !== c.now);
   if (record.stage === 'saved') return { edits: shown(record.edits), conflicts: [] };
-  const { edits, conflicts } = compare(record, view, toPlan(view));
-  return { edits: shown(edits), conflicts: moved(conflicts) };
+  const plan = toPlan(view);
+  // With changes in Jira, what would be written is what the rescue looks like after them.
+  return { edits: shown(editsFor(upToDate(record, view, plan, view.today), view, plan)), conflicts: moved(conflictsIn(record, view)) };
 };
 
 const save: Handler<'save'> = async (caller, asked) => {
@@ -438,7 +436,7 @@ const save: Handler<'save'> = async (caller, asked) => {
   const plan = toPlan(view);
   // A save that died has to be finished however large it is. A new one has to leave room first.
   const lock = (r: RescueRecord, askedWith: number) => advance(caller, view, { ...r, busy: { what: 'save' as const, at: world.now().getTime() }, askedWith }, !!r.busy);
-  const { conflicts } = compare(record, view, plan);
+  const conflicts = conflictsIn(record, view);
   if (conflicts.length) {
     // A save that died can have written something already. That goes back first, because what it was part of no longer holds.
     const { busy: _, askedWith: __, agreed: ___, ...rest } = record.busy ? await lock(record, record.askedWith!) : record;
