@@ -25,6 +25,9 @@ const MOST_OPTIONS = 50;
 /** Keeping track of one more combo takes about as long as giving 40 tasks a date. */
 const STEP_OF_SEARCH = 40;
 
+/** Money is added up in whole ten-thousandths, because 0.1 + 0.7 is not 0.8 for a computer. */
+export const MONEY = 10_000;
+
 export type Order = 'cheapest' | 'fewest-people';
 
 /**
@@ -138,7 +141,7 @@ export class Space {
   node(set: Combo): Node {
     let hurt = 0;
     let money = 0;
-    for (const i of set) { hurt += this.items[i].option.hurt; money += this.items[i].option.money ?? 0; }
+    for (const i of set) { hurt += this.items[i].option.hurt; money += Math.round((this.items[i].option.money ?? 0) * MONEY); }
     return { set, hurt, people: this.toAsk(set).length, money };
   }
 

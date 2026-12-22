@@ -3,7 +3,7 @@ import { PlanError } from './errors';
 import { buildModel, dayOf, nameOf, type Model } from './model';
 import { checkOptions, excludeEachOther, narrow, type Usable } from './options';
 import { Effort, Scheduler } from './schedule';
-import { Space, type Combo, type Found } from './search';
+import { MONEY, Space, type Combo, type Found } from './search';
 import type {
   Answer, Change, Day, LateGoal, Option, PersonId, Plan, Proof, Repair, RepairResult, RepairStyle, Schedule, Slip, TaskId, WouldHelp,
 } from './types';
@@ -146,7 +146,7 @@ function describe(space: Space, { set, pull }: Pick<Found, 'set' | 'pull'>, styl
   const alsoLate = lateGoals(m, schedule);
   return {
     id: [...options].sort().join('+'), options, styles: [style], schedule: schedule.read(), finish: dayOf(m, schedule.goalEnd(0)),
-    hurt, money, toAsk: space.toAsk(inOrder), ...(alsoLate.length > 0 && { alsoLate }),
+    hurt, money: money / MONEY, toAsk: space.toAsk(inOrder), ...(alsoLate.length > 0 && { alsoLate }),
   };
 }
 
