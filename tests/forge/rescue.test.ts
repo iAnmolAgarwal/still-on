@@ -227,6 +227,28 @@ describe('when Jira changes after people agreed', () => {
   });
 });
 
+describe('an agreed plan that nobody has saved yet', () => {
+  it('is named to whoever wants to ask about something new, with the way out, and the way out works', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    const slip = { task: 'KET-3', days: 1 };
+    const { result } = await ok('tryslip', l.as('boss'), { plan: l.plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    const start = () => ({ plan: l.plan, slip, repair: result.repairs[0]!.id });
+    expect((await problem('startRescue', l.as('boss'), start())).text).toBe('You already have an agreed plan waiting, so save it to Jira or drop it before you ask about anything else.');
+    expect((await ok('drop', l.as('boss'), { rescue: rescue.id, version: rescue.version })).stage).toBe('dropped');
+    expect((await ok('startRescue', l.as('boss'), start())).rescue.stage).toBe('asking');
+  });
+
+  it('is not mistaken for one people still have to answer, or for one that no longer works', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    const start = { plan: l.plan, slip: { task: 'KET-3', days: 1 }, repair: 'x' };
+    expect((await problem('startRescue', l.as('boss'), start)).text).toMatch(/^People are already being asked about this plan, because KET-1 .* late\. Wait for their answers, or stop asking before you ask about anything else\.$/);
+    expect(rescue.stage).toBe('asking');
+  });
+});
+
 describe('one rescue at a time', () => {
   /** Two people start at the same moment: the first one waits right after its nth claim in storage until the second is done. */
   const together = async (l: Launch, n: number) => {

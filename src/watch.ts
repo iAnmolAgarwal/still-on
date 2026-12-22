@@ -1,6 +1,6 @@
 /** Notices slips while nobody has Still On open, and says so once on the late task. */
 import type { Slip, TaskId } from '../core/types';
-import { daysMissed, PlanError } from './engine';
+import { daysMissed, PlanError, workdays } from './engine';
 import { ask, findFields } from './jira';
 import { look, notice, toPlan, wholeProject } from './plan';
 import { path, type Caller, type World } from './ports';
@@ -23,7 +23,10 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
   const [record, rescue] = await Promise.all([readPlanRecord(store, id), readCurrent(store, id)]);
   if (!record) return [];
   // People are already dealing with it, or Still On is changing the dates itself.
-  if (rescue && ['choosing', 'asking', 'agreed'].includes(rescue.stage) || (rescue && rescue.busy)) return [];
+  if (rescue && (['choosing', 'asking'].includes(rescue.stage) || rescue.busy)) return [];
+  // Everybody agreed, but nobody has saved yet. Only what that plan doesn't count with is news.
+  const agreed = rescue?.stage === 'agreed' ? rescue.chosen!.schedule : null;
+  const inPlan = ({ task, days }: Slip) => { const [slot, before] = [agreed?.[task], record.agreed[task]]; return !!slot && (!!slot.skipped || (!!before && days <= workdays(record.calendar, before.end, slot.end))); };
   // A new task can be part of a plan about the whole project. Any other plan names its tasks.
   if (only && record.jql !== wholeProject(record.project) && !record.own.includes(only) && !record.elsewhere.includes(only)) return [];
   // Nobody can still make a date that passed weeks ago.
@@ -32,7 +35,7 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
     const view = await look(caller, record);
     const all = notice(view);
     // Readers of a task in another project may not know that this plan exists. There, only the page shows the delay.
-    const here = all.filter((s) => (!only || s.task === only) && view.tasks.get(s.task)!.projectKey === record.project);
+    const here = all.filter((s) => (!only || s.task === only) && !inPlan(s) && view.tasks.get(s.task)!.projectKey === record.project);
     if (!here.length) return [];
     const plan = toPlan(view);
     const missed = daysMissed(plan, all);
@@ -47,7 +50,7 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
       if (told.length >= MOST_A_DAY) break;
       if (!(await store.claim(mark(slip), true))) continue;
       try { await ask(caller, 'app', 'POST', path`/rest/api/3/issue/${slip.task}/comment`, {
-        body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${longDays(slip.reason ?? '')} That puts ${longDay(plan.goal.date)} at risk.`)], [say('Open Still On to see whether you can still make it, and how.')]),
+        body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${longDays(slip.reason ?? '')} That puts ${longDay(plan.goal.date)} at risk.`)], [say(agreed ? 'An agreed plan is already waiting in Still On, so save it to Jira or drop it there before you look for a way around this delay.' : 'Open Still On to see whether you can still make it, and how.')]),
         properties: [{ key: 'still-on', value: { tag: `late:${id}` } }],
       }); } catch (error) {
         // Nobody was told, so tomorrow it is tried again. One task that takes no comments doesn't hold up the others.

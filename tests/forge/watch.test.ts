@@ -72,6 +72,20 @@ describe('noticing in the background', () => {
     expect(await asked(moved('KET-2'))).toBe(0);
   });
 
+  it('speaks up about a new delay while an agreed plan waits to be saved, and says what to do with that plan', async () => {
+    const l = await launch();
+    await allAgree(l, await asking(l));
+    // What the plan already counts with is no news.
+    l.jira.get('KET-1').due = '2027-01-08';
+    expect(await onIssueChange(app(l), moved('KET-1'))).toEqual([]);
+    l.jira.get('KET-3').due = '2027-01-18';
+    expect(await onIssueChange(app(l), moved('KET-3'))).toEqual(['KET-3']);
+    const said = l.jira.comments('KET-3').at(-1)!;
+    expect(said).toContain('That puts 15 January 2027 at risk.');
+    expect(said).toContain('An agreed plan is already waiting in Still On, so save it to Jira or drop it there before you look for a way around this delay.');
+    expect(await onIssueChange(app(l), moved('KET-3'))).toEqual([]);
+  });
+
   it('does not blame a task whose delay changes nothing for the date', async () => {
     const l = await launch();
     l.jira.get('KET-5').due = '2027-01-13';

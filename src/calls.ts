@@ -201,7 +201,9 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   const isThis = (r: RescueRecord) => isOpen(r) && r.slip.task === slip.task && r.slip.days === slip.days && r.startedBy === caller.person && r.chosen?.id === asked.repair && !r.answers.length;
   if (running && isOpen(running)) {
     if (isThis(running)) return finishStart(caller, view, plan, running, result);
-    throw stop('bad-input', `People are already being asked about this plan, because ${slipText(running.slip, namesFrom(plan))}. Finish or drop that first.`);
+    if (running.stage === 'agreed') throw stop('bad-input', 'You already have an agreed plan waiting, so save it to Jira or drop it before you ask about anything else.');
+    if (running.stage === 'choosing') throw stop('bad-input', 'With the answers so far, no plan makes your date. Drop the last question before you ask about anything else.');
+    throw stop('bad-input', `People are already being asked about this plan, because ${slipText(running.slip, namesFrom(plan))}. Wait for their answers, or stop asking before you ask about anything else.`);
   }
   if (!chosen) throw stop('bad-input', 'That plan no longer works, because something changed in Jira. Look at the plans again and pick one.');
   const names = namesFrom(plan);

@@ -40,9 +40,9 @@ None of these needs an organisation admin; a site admin can install the app. Tea
 
 **When a save stops halfway.** A function can be killed after any step, and Jira can go down after any write. Until the save is finished, every reader treats our own half-written changes as not written yet. So nobody is told that "dates moved in Jira" when it was us, no answer is dropped, and saving again finishes what is missing. A save that died can be continued after 60 seconds. `tests/forge/save.test.ts` stops a save at every single step, in both ways, and finishes it each time.
 
-**Undo** restores the old values for 7 days. It leaves alone whatever a person changed after the save, and lists it. A link to a task that was deleted since can't come back, so it is listed too.
+**Undo** restores the old values for 7 days. It leaves alone whatever a person changed after the save, and says so in the reply, in the history and on the task. A link to a task that was deleted since can't come back, so it is listed too.
 
-**One rescue at a time.** A plan has one open rescue. If two people start one at the same moment, one of them is told so and sees the other's.
+**One rescue at a time.** A plan has one open rescue. An agent that asks for repairs meanwhile gets the plan people were asked about, with their answers, and no other. Once everyone has agreed, a delay that this plan doesn't count with still gets its warning, which says that an agreed plan is waiting to be saved or dropped. If two people start one at the same moment, one of them is told so and sees the other's.
 
 **A yes counts for the task as it was shown.** If the task changed in Jira after the question was asked, the person sees the change first and answers again.
 
