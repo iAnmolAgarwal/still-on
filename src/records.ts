@@ -109,7 +109,7 @@ export async function takeFrom(store: Store, key: string, value: string) {
 }
 
 /** The shape of the ids Still On makes. Storage throws on a key with other characters in it, so anything else is simply not found. */
-const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{1,40}$/i.test(id);
+export const isId = (id: unknown): id is string => typeof id === 'string' && /^[a-z0-9]{1,40}$/i.test(id);
 export const readPlanRecord = async (store: Store, id: unknown) => (isId(id) ? store.get<PlanRecord>(planKey(id)) : undefined);
 export const writePlanRecord = (store: Store, record: PlanRecord) => store.set(planKey(record.id), record);
 
@@ -120,12 +120,12 @@ export const writePlanRecord = (store: Store, record: PlanRecord) => store.set(p
 export async function readRescue(store: Store, id: unknown): Promise<RescueRecord | undefined> {
   if (!isId(id)) return undefined;
   let version = (await store.get<number>(headKey(id))) ?? 1;
-  let latest = await store.get<RescueRecord>(rescueKey(id, version));
-  while (latest) {
-    const next = await store.get<RescueRecord>(rescueKey(id, version + 1));
-    if (!next) break;
+  // The head is written after the version itself, so there can be a newer one.
+  let [latest, next] = await Promise.all([store.get<RescueRecord>(rescueKey(id, version)), store.get<RescueRecord>(rescueKey(id, version + 1))]);
+  while (latest && next) {
     latest = next;
     version += 1;
+    next = await store.get<RescueRecord>(rescueKey(id, version + 1));
   }
   return latest;
 }

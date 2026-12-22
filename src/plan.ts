@@ -2,7 +2,7 @@ import type { Change, Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } fr
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import { once, type Caller } from './ports';
-import { addTo, plansWatching, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
+import { addTo, plansWatching, isId, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
 import { same } from './same';
 import { JiraRefused, stop } from './trouble';
 
@@ -177,9 +177,11 @@ export async function watchProjects(caller: Caller, view: View) {
 const noPlan = () => stop('not-found', "Still On can't find that plan, or you don't have access to its project.");
 
 export async function openPlan(caller: Caller, id: unknown, rescue?: RescueRecord, insideOnly = false): Promise<View> {
-  const record = await readPlanRecord(caller.world.store, id);
+  const { store } = caller.world;
+  if (!isId(id)) throw noPlan();
+  const [record, current] = await Promise.all([readPlanRecord(store, id), rescue ?? readCurrent(store, id)]);
   if (!record) throw noPlan();
-  return look(caller, record, rescue ?? (await readCurrent(caller.world.store, record.id)), insideOnly);
+  return look(caller, record, current, insideOnly);
 }
 export const openPlanInside = (caller: Caller, id: unknown): Promise<View> => once(caller, `plan:${id}`, () => openPlan(caller, id, undefined, true));
 
