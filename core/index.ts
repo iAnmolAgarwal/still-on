@@ -7,4 +7,4 @@ export { sayChange } from './options';
 export { suggestOptions, type EvidenceInput, type FinishedTask } from './evidence';
 export { tidyPlan, type LoosePlan, type LooseTask, type PlanNote } from './tidy';
 export { addWorkingDays, workingDaysBetween } from './calendar';
-export { sampleLaunch, type Sample } from './sample';
+export { firstLaunchDay, sampleLaunch, type Sample } from './sample';

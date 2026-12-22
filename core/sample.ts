@@ -18,7 +18,7 @@ const FAIR = 'FAIR';
 const PEOPLE: Person[] = ['Aisha', 'Jonas', 'Leo', 'Mei', 'Priya', 'Tomas']
   .map((name) => ({ id: `demo:${name.toLowerCase()}`, name, demo: true }));
 
-/** Days are working days from today: 0 is today, or the next working day if today is a day off. */
+/** Days are working days, and the launch is on day 19. Without a chosen launch date, day 0 is today, or the next working day if today is a day off. */
 type Row = [id: TaskId, title: string, owner: string, from: number, to: number, blockedBy: TaskId[], type: string, status?: Task['status']];
 
 /**
@@ -95,24 +95,34 @@ const OPTIONS: Option[] = [
   },
 ];
 
-/** A made-up kettle launch about four weeks away. Every date follows from `today`, so it is never out of date. */
-export function sampleLaunch(today: Day): Sample {
-  const calendar: Calendar = { weekend: [0, 6], holidays: [], away: {} };
-  const day = (n: number) => addWorkingDays(calendar, today, n);
+const LAUNCH_DAY = 19;
+const CALENDAR: Calendar = { weekend: [0, 6], holidays: [], away: {} };
+
+/** The earliest launch day that leaves room for every task: about four weeks away. */
+export function firstLaunchDay(today: Day): Day { return addWorkingDays(CALENDAR, today, LAUNCH_DAY); }
+
+/**
+ * A made-up kettle launch. Every date follows from `today`, so it is never out of date.
+ * With a later `launch`, the open tasks move along with it, and finished work stays in the past.
+ */
+export function sampleLaunch(today: Day, launch: Day = firstLaunchDay(today)): Sample {
+  const calendar = structuredClone(CALENDAR);
+  const past = (n: number) => addWorkingDays(calendar, today, n);
+  const day = (n: number) => addWorkingDays(calendar, launch, n - LAUNCH_DAY);
   const task = (project: string) => ([id, title, owner, from, to, blockedBy, type, status = 'todo']: Row): Task =>
-    ({ id, title, project, owner: `demo:${owner}`, status, start: day(from), end: day(to), blockedBy: [...blockedBy], type });
+    ({ id, title, project, owner: `demo:${owner}`, status, start: (status === 'done' ? past : day)(from), end: (status === 'done' ? past : day)(to), blockedBy: [...blockedBy], type });
   return {
     plan: {
       id: 'sample', title: 'Juniper kettle launch', today, currency: 'EUR',
       tasks: [...LAUNCH.map(task(KET)), ...FAIR_STAND.map(task(FAIR))],
       people: PEOPLE.map((p) => ({ ...p })),
-      goal: { id: 'launch', title: 'Juniper launch day', date: day(19), needs: ['KET-14'], project: KET },
+      goal: { id: 'launch', title: 'Juniper launch day', date: day(LAUNCH_DAY), needs: ['KET-14'], project: KET },
       protectedGoals: [{ id: 'fair', title: 'Kitchen fair', date: day(25), needs: ['FAIR-4'], project: FAIR }],
       calendar,
     },
     options: structuredClone(OPTIONS),
     finished: EARLIER.map(([id, title, owner, type, start, days]) =>
-      ({ id, title, type, owner: `demo:${owner}`, days, start: day(start), end: day(start + days - 1) })),
+      ({ id, title, type, owner: `demo:${owner}`, days, start: past(start), end: past(start + days - 1) })),
     slip: { task: 'KET-5', days: 4, reason: 'The box printer is four days late.' },
   };
 }

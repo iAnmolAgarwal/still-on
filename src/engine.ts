@@ -1,7 +1,7 @@
 /** The only file that calls the calculation core. */
 import { repair, suggestOptions, tidyPlan, workingDaysBetween, type Answer, type Calendar, type Day, type FinishedTask, type LoosePlan, type Option, type Plan, type RepairResult, type Slip } from '../core/index';
 
-export { agreement, PlanError, sampleLaunch, type PlanNote, type Sample } from '../core/index';
+export { agreement, firstLaunchDay, PlanError, sampleLaunch, type PlanNote, type Sample } from '../core/index';
 export const tidy = (plan: LoosePlan) => tidyPlan(plan);
 export const solve = (plan: Plan, slips: Slip[], options: Option[], answers: Answer[]): RepairResult => repair({ plan, slips: slips.filter((s) => s.days !== 0), options, answers });
 

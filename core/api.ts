@@ -78,7 +78,8 @@ export interface Api {
   recordOption: { ask: { task: TaskId; change: Change; hurt: Option['hurt']; loses: string; money?: number; how?: string }; reply: Option };
   forgetOption: { ask: { task: TaskId; option: string }; reply: { done: true } };
   /** Makes a part of the sample and says how far it is. Call it again until `made` equals `total`. */
-  addSample: { ask: { projectKey: string }; reply: { plan: string; made: number; total: number } };
+  /** `launch` is a working day, at least 19 working days away. Without it, the launch is on the first possible day. */
+  addSample: { ask: { projectKey: string; launch?: Day }; reply: { plan: string; made: number; total: number } };
   /** Removes a part, too. Call it again until `left` is 0. */
   removeSample: { ask: Record<string, never>; reply: { removed: number; left: number } };
 }

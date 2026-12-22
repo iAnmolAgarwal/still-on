@@ -5,10 +5,10 @@ import { site } from './fake';
 
 const empty = (options = {}) => { const s = site('2027-01-04'); s.jira.project('KET', options).person('boss', 'Bo'); return s; };
 /** Presses the button until it is done, the way the page does. */
-async function add(s: Site) {
+async function add(s: Site, launch?: string) {
   const seen: number[] = [];
   for (let i = 0; i < 30; i++) {
-    const r = await ok('addSample', s.as('boss'), { projectKey: 'KET' });
+    const r = await ok('addSample', s.as('boss'), { projectKey: 'KET', ...(launch ? { launch } : {}) });
     seen.push(r.made);
     if (r.made === r.total) return { ...r, seen };
   }
@@ -35,6 +35,22 @@ describe('the sample launch', () => {
     expect(read.noticed).toEqual([]);
     expect([...s.jira.issues.values()].every((i) => i.assignee === null && i.start && i.due)).toBe(true);
     expect((await ok('setup', s.as('boss'), {})).plans).toMatchObject([{ id: plan, demo: true }]);
+  });
+
+  it('can launch on a chosen day, which is checked before any task is made', async () => {
+    const s = empty();
+    const { plan } = await add(s, '2027-03-18');
+    const read = await ok('readPlan', s.as('boss'), { plan });
+    expect(read.plan.goal.date).toBe('2027-03-18');
+    expect(read.noticed).toEqual([]);
+    const task = read.plan.tasks.find((t) => t.title === 'Print the boxes')!;
+    const { result } = await ok('tryslip', s.as('boss'), { plan, slip: { task: task.id, days: 4 } });
+    expect(result).toMatchObject({ kind: 'plans', without: { finish: '2027-03-24', daysLate: 4 } });
+    const refused = empty();
+    for (const launch of ['2027-01-05', '2027-03-20', '2029-03-20', 'soon', 18, '2027-02-30"']) {
+      expect((await problem('addSample', refused.as('boss'), { projectKey: 'KET', launch: launch as string })).code).toBe('bad-input');
+    }
+    expect(refused.jira.issues.size).toBe(0);
   });
 
   it('can be played by one person through every role, saved and undone', async () => {

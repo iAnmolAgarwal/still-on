@@ -6,12 +6,13 @@
  * It is made in small steps. Each call does as many as fit into its time and says how far it is.
  */
 import type { Change, Option, TaskId } from '../core/types';
-import { sampleLaunch, type Sample } from './engine';
+import { firstLaunchDay, sampleLaunch, type Sample } from './engine';
 import { ask, blockType, fetchTasks, few, findFields, link, MARK, myPermissions, searchTasks, type Mark, type Seen } from './jira';
 import { dayIn } from './plan';
 import { path, type Caller } from './ports';
 import { addTo, clearActive, plansIn, plansWatching, takeFrom, writeOptions, writePlanRecord, planKey, readActive } from './records';
 import { explain, JiraRefused, stop } from './trouble';
+import { dayFrom } from './valid';
 
 export const SAMPLE_LABEL = 'still-on-sample';
 const PER_STEP = 10;
@@ -25,6 +26,8 @@ interface State {
   projectName: string;
   timeZone: string;
   today: string;
+  /** The chosen launch day, if somebody chose one. */
+  launch?: string;
   /** Part of the sample -> the Jira task made for it. */
   keys: Record<string, TaskId>;
   done: number;
@@ -65,7 +68,16 @@ async function turn(caller: Caller, name: string): Promise<string | null> {
   }
 }
 
-export async function addSample(caller: Caller, projectKey: unknown): Promise<{ plan: string; made: number; total: number }> {
+function launchIn(value: unknown, today: string): string {
+  const launch = dayFrom(value, 'The launch date');
+  const first = firstLaunchDay(today);
+  if (launch < first) throw stop('bad-input', `The sample launch needs 19 working days, so the earliest launch date is ${first}.`);
+  if (launch > `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`) throw stop('bad-input', 'Choose a launch date within the next year.');
+  if ([0, 6].includes(new Date(launch).getUTCDay())) throw stop('bad-input', 'Choose a launch date from Monday to Friday.');
+  return launch;
+}
+
+export async function addSample(caller: Caller, projectKey: unknown, launch?: unknown): Promise<{ plan: string; made: number; total: number }> {
   const { store, now } = caller.world;
   if (typeof projectKey !== 'string' || !projectKey || projectKey !== caller.projectKey) throw stop('bad-input', 'Open Still On in the project that should get the sample.');
   let state = await store.get<State>(stateKey(projectKey));
@@ -77,10 +89,11 @@ export async function addSample(caller: Caller, projectKey: unknown): Promise<{ 
     if (missing.length) throw stop('not-allowed', `To add the sample and remove it again, you need permission to ${missing.map((p) => words[p]).join(', ')} tasks in this project. Try a project where you are an admin.`);
     const [me, project] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/myself`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${projectKey}`)]);
     const timeZone = me.timeZone ?? 'UTC';
-    const fresh: State = { id: caller.world.id(), project: projectKey, projectName: project.name, timeZone, today: dayIn(timeZone, now()), keys: {}, done: 0, removed: 0 };
+    const today = dayIn(timeZone, now());
+    const fresh: State = { id: caller.world.id(), project: projectKey, projectName: project.name, timeZone, today, ...(launch == null ? {} : { launch: launchIn(launch, today) }), keys: {}, done: 0, removed: 0 };
     state = (await store.claim(stateKey(projectKey), fresh)) ? fresh : (await store.get<State>(stateKey(projectKey)))!;
   }
-  const sample = sampleLaunch(state.today);
+  const sample = sampleLaunch(state.today, state.launch);
   const all = pieces(sample, state.id);
   const steps = stepsFor(all);
   const total = steps.reduce((n, s) => n + s.count, 0);

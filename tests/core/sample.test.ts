@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { agreement, repair, sampleLaunch, type Answer, type Option, type RepairResult } from '../../core/index';
+import { agreement, firstLaunchDay, repair, sampleLaunch, type Answer, type Option, type RepairResult } from '../../core/index';
 
 const at = '2027-02-19T10:12:00Z';
 const sample = sampleLaunch('2027-02-19');
@@ -78,6 +78,20 @@ describe('the sample launch', () => {
   it('says honestly that nine days are too many, and what would help', () => {
     const result = solve([], 9);
     expect(result).toMatchObject({ kind: 'impossible', earliest: '2027-03-19', wouldHelp: [{ task: 'KET-6', person: 'demo:jonas', needDays: 1 }] });
+  });
+
+  it('moves with a chosen launch date and tells the same story, with finished work in the past', () => {
+    const today = '2026-12-22';
+    const s = sampleLaunch(today, '2027-03-18');
+    expect(s.plan.today).toBe(today);
+    expect(s.plan.goal.date).toBe('2027-03-18');
+    const result = plans(repair({ plan: s.plan, slips: [s.slip], options: s.options }));
+    expect(result.repairs.map((r) => r.money)).toEqual([640, 180, 1540]);
+    expect(result.without).toMatchObject({ finish: '2027-03-24', daysLate: 4 });
+    expect(repair({ plan: s.plan, slips: [], options: s.options })).toMatchObject({ kind: 'on-track' });
+    for (const t of [...s.finished, ...s.plan.tasks.filter((t) => t.status === 'done')]) expect(t.end < today).toBe(true);
+    for (const t of s.plan.tasks) for (const d of [t.start, t.end]) expect([0, 6]).not.toContain(new Date(d).getUTCDay());
+    expect(sampleLaunch(today, firstLaunchDay(today))).toEqual(sampleLaunch(today));
   });
 
   it('tells the same story on any day, and skips weekends', () => {

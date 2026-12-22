@@ -569,7 +569,7 @@ const forgetOption: Handler<'forgetOption'> = async (caller, asked) => {
 
 const handlers: { [C in Call]: Handler<C> } = {
   setup, listTasks, createPlan, readPlan, tryslip, startRescue, answer, remind, preview, save, undo, drop, readTask, recordOption, forgetOption,
-  addSample: (caller, asked) => addSample(caller, asked.projectKey),
+  addSample: (caller, asked) => addSample(caller, asked.projectKey, asked.launch),
   removeSample: (caller) => removeSample(caller),
 };
 export const callNames = Object.keys(handlers) as Call[];
