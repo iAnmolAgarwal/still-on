@@ -5,8 +5,8 @@ import type { Status } from './look/dash/model';
 import { Face, Logo } from './look/dash/ui';
 
 const DOING: Partial<Record<Call, string>> = {
-  tryslip: 'Still On is working out the plans.', startRescue: 'Still On is asking people in Jira.', answer: 'Still On is sending the answer.', remind: 'Still On is sending the reminders.',
-  save: 'Still On is saving the new dates to Jira.', undo: 'Still On is putting the old dates back.', createPlan: 'Still On is reading the tasks.', recordOption: 'Still On is writing it down.',
+  tryslip: 'Still On is working out your plans.', startRescue: 'Your questions are on their way to Jira.', answer: 'The answer is on its way.', remind: 'Your reminders are on their way.',
+  save: 'Your new dates are on their way to Jira.', undo: 'Your old dates are on their way back to Jira.', createPlan: 'Still On is reading your tasks.', recordOption: 'The offer is being written down.',
 };
 /** Says what a long wait is for. Short ones pass without a word. */
 export function Waiting({ call }: { call: Call | null }) {

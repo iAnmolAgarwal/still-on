@@ -25,9 +25,9 @@ function Could({ data, plan, task, call }: { data: Task; plan: Plan; task: strin
   const again = async () => { const r = await call('readTask', { task }); setProblem(r.ok ? null : r.problem.text); };
   const forget = async (option: string) => { setBusy(true); const r = await call('forgetOption', { task, option }); if (r.ok) await again(); else setProblem(r.problem.text); setBusy(false); };
   return (
-    <section className="could" aria-label="What this task could give">
-      <h2>What this task could give</h2>
-      <p className="soft">Write it down before anything is late. Nobody uses it without asking first.</p>
+    <section className="could" aria-label="What could change on this task">
+      <h2>What could you change on this task?</h2>
+      <p className="soft">Write it down before anything is late. Nothing changes until the people it affects have said yes.</p>
       {data.recorded.length > 0 && <ul>{data.recorded.map((o) => <li key={o.id}><div><b>{curly(request(o, names))}</b><small>{curly(costs([o], names))}</small></div><Button kind="link" off={busy} onClick={() => void forget(o.id)}>Remove<span className="hear"> “{request(o, names)}”</span></Button></li>)}</ul>}
       {data.suggested.length > 0 && <><h3>Worth asking, from earlier work</h3><ul>{data.suggested.map((o) => <li key={o.id}><div><b>{curly(request(o, names))}?</b><small>{o.evidence.map((e) => curly(inTitles(e.text, names))).join(' ')}</small></div><Button kind="link" onClick={() => setWriting(o)}>Use this</Button></li>)}</ul></>}
       {problem && <p className="problem" role="alert">{curly(inTitles(problem, names))}</p>}
@@ -60,7 +60,7 @@ function Write({ from, task, plan, call, done, cancel }: { from: Option | null; 
       {kind === 'handover' && <><label htmlFor={`${id}p`}>Who could do it?</label><select id={`${id}p`} value={to} onChange={(e) => setTo(e.target.value)}>{others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></>}
       {kind === 'overlap' && before.length > 1 && <><label htmlFor={`${id}b`}>Which task is ahead of it?</label><select id={`${id}b`} value={link} onChange={(e) => setLink(e.target.value)}>{before.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}</select></>}
       <label htmlFor={`${id}h`}>How would you do it?</label><input id={`${id}h`} maxLength={120} placeholder="Use a faster courier" value={how} onChange={(e) => setHow(e.target.value)} />
-      <label htmlFor={`${id}l`}>What would be lost?</label><input id={`${id}l`} maxLength={120} placeholder="One round of checks" value={loses} onChange={(e) => setLoses(e.target.value)} />
+      <label htmlFor={`${id}l`}>What would be lost?</label><input id={`${id}l`} maxLength={120} placeholder="one round of checks" value={loses} onChange={(e) => setLoses(e.target.value)} />
       <label htmlFor={`${id}u`}>How much would it hurt?</label><select id={`${id}u`} value={hurt} onChange={(e) => setHurt(Number(e.target.value) as Option['hurt'])}>{['It would barely hurt', 'It would hurt a little', 'It would hurt', 'It would hurt a lot', 'It would hurt badly'].map((t, i) => <option key={t} value={i + 1}>{t}</option>)}</select>
       <label htmlFor={`${id}m`}>What would it cost{plan.currency ? ` in ${plan.currency}` : ''}?</label><input id={`${id}m`} inputMode="decimal" placeholder="Leave it empty if it costs nothing" value={money} onChange={(e) => setMoney(e.target.value)} />
       {problem && <p className="problem" role="alert">{problem}</p>}

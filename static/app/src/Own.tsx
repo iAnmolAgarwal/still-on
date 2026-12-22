@@ -23,8 +23,8 @@ export function Own({ backend, setup, made, back }: { backend: Backend; setup: S
   }, [all, query, backend]);
 
   const submit = async () => {
-    const bad: { field: Field; text: string } | null = !title.trim() ? { field: 'title', text: 'Please give the date a name, for example “Summer menu”.' } : !date ? { field: 'date', text: 'Please pick the day you have to make.' }
-      : !all && !ticked.size ? { field: 'tasks', text: 'Please tick at least one task.' } : null;
+    const bad: { field: Field; text: string } | null = !title.trim() ? { field: 'title', text: 'Give your date a name, for example “Summer menu”.' } : !date ? { field: 'date', text: 'Pick the day you have to make.' }
+      : !all && !ticked.size ? { field: 'tasks', text: 'Tick at least one task.' } : null;
     setWrong(bad);
     if (bad) { document.getElementById(`own-${bad.field}`)?.focus(); return; }
     setBusy(true);
@@ -38,22 +38,22 @@ export function Own({ backend, setup, made, back }: { backend: Backend; setup: S
   const gaps = setup.missing.filter((m) => m.action !== 'pick-date');
   return (
     <Alone mood="waiting" say="Which date do you have to make?" wide>
-      <p>Still On watches the tasks behind that date and tells you when one of them puts it at risk.</p>
+      <p>Still On watches the tasks behind your date and shows you when one of them puts it at risk.</p>
       <form className="own" noValidate onSubmit={(e) => { e.preventDefault(); if (!busy) void submit(); }}>
         <label htmlFor="own-title">What happens on that date?</label><input id="own-title" maxLength={80} placeholder="Summer menu opens" value={title} {...told('title')} onChange={(e) => { setTitle(e.target.value); setWrong(null); }} />{say('title')}
         <label htmlFor="own-date">When is it?</label><input id="own-date" type="date" min={today()} value={date} {...told('date')} onChange={(e) => { setDate(e.target.value); setWrong(null); }} />{say('date')}
         <fieldset><legend>Which tasks does it need?</legend>
           <label><input type="radio" name="which" checked={all} onChange={() => setAll(true)} />Everything in this project that is due by then</label>
-          <label><input type="radio" name="which" checked={!all} onChange={() => setAll(false)} />Only the tasks I tick{ticked.size > 0 && <small> ({ticked.size} ticked)</small>}</label></fieldset>
+          <label><input type="radio" name="which" checked={!all} onChange={() => setAll(false)} />Only the tasks you tick{ticked.size > 0 && <small> ({ticked.size} ticked)</small>}</label></fieldset>
         {!all && <div className="ticks">
           <label htmlFor="own-tasks" className="hear">Search the open tasks</label><input id="own-tasks" type="search" placeholder="Search by title or key" value={query} {...told('tasks')} onChange={(e) => setQuery(e.target.value)} />{say('tasks')}
           <ul aria-busy={!found}>{found?.tasks.map((t) => <li key={t.id}><label><input type="checkbox" checked={ticked.has(t.id)} onChange={() => tick(t.id)} /><span><b>{curly(t.title)}</b><small>{[t.id, t.owner ?? 'Nobody assigned', t.end ? `due ${shortDay(t.end, today())}` : t.start ? `starts ${shortDay(t.start, today())}` : 'no date yet'].join(', ')}</small></span></label></li>)}
             {found && !found.tasks.length && <li>{query ? `No open task matches “${query}”.` : 'This project has no open tasks yet.'}</li>}</ul>
-          <p className="soft">{found?.more ? 'There are more tasks. Search to find them. ' : ''}The tasks they wait for are added by themselves.</p></div>}
+          <p className="soft">{found?.more ? 'There are more tasks. Search to find them. ' : ''}The tasks they wait for are added automatically.</p></div>}
         {gaps.map((m) => <p className="soft" key={m.text}>{curly(m.text)} {m.action === 'add-dates' && <Button kind="link" onClick={() => backend.open(`/issues/?jql=${encodeURIComponent(`project = "${setup.projectKey}" AND statusCategory != Done AND duedate is EMPTY`)}`)}>Add dates in Jira</Button>}</p>)}
         {say('all')}
-        <div className="acts"><button type="submit" className="btn main" disabled={busy || !setup.canEdit}>{busy ? 'Reading the tasks' : 'Watch this date'}</button><Button kind="link" onClick={back}>Go back</Button></div>
-        {!setup.canEdit && <p className="soft">You need permission to edit tasks in this project to do this.</p>}
+        <div className="acts"><button type="submit" className="btn main" disabled={busy || !setup.canEdit}>{busy ? 'Reading your tasks' : 'Watch this date'}</button><Button kind="link" onClick={back}>Go back</Button></div>
+        {!setup.canEdit && <p className="soft">You need permission to edit tasks in this project before you can watch a date.</p>}
       </form>
     </Alone>
   );

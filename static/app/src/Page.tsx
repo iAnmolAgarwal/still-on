@@ -9,14 +9,16 @@ import { Dashboard } from './look/dash/Dashboard';
 import { curly, dayMonth } from './look/dash/say';
 import { Failed, Loading, Partial } from './look/dash/States';
 import { Button, Sheet } from './look/dash/ui';
-import { firstTry, question, rows, undone } from './look/story';
-import { inTitles, longDay, namesOf, shortDay } from './look/words';
+import { firstTry, question, rows } from './look/story';
+import { inTitles, list, longDay, namesOf, shortDay, type Names } from './look/words';
 import { Own } from './Own';
 
 type Screen = Opened | { at: 'loading' } | { at: 'failed'; text: string; again: () => void } | { at: 'start'; problem?: Problem } | { at: 'adding' | 'removing'; done: number; total: number } | { at: 'own' };
 /** Which plan was open, so that a reload doesn't jump to another one. */
 const OPEN = 'still-on:open';
 const remembered = { get: () => { try { return sessionStorage.getItem(OPEN); } catch { return null; } }, set: (id: string) => { try { sessionStorage.setItem(OPEN, id); } catch { /* Then the newest plan opens. */ } } };
+
+const leftAlone = (tasks: string[], names: Names) => `Somebody changed ${list(tasks.map((t) => names.task(t)))} after you saved, so ${tasks.length === 1 ? 'it keeps that change' : 'they keep those changes'}. Everything else is back.`;
 
 export function Page({ backend: raw }: { backend: Backend }) {
   const [screen, show] = useState<Screen>({ at: 'loading' }), [setup, setSetup] = useState<Setup | null>(null), [plan, setPlan] = useState<string | null>(null);
@@ -71,26 +73,26 @@ export function Page({ backend: raw }: { backend: Backend }) {
     case 'failed': return frame(<Failed text={curly(screen.text)} again={screen.again} />);
     case 'adding': case 'removing': {
       const adding = screen.at === 'adding';
-      return <Alone mood="waiting" say={adding ? 'Still On is adding a sample launch.' : 'Still On is removing the sample.'}>
-        <p>{adding ? 'It makes real tasks in this project, about a made-up kettle launch with made-up people. You can remove them again.' : 'It deletes only the tasks that it made itself.'}</p>
+      return <Alone mood="waiting" say={adding ? 'Your sample launch is on its way.' : 'The sample is being removed.'}>
+        <p>{adding ? 'Still On is making real tasks in this project, about a made-up kettle launch with made-up people. You can remove them again.' : 'Still On deletes only the tasks that it made itself.'}</p>
         <progress aria-label={adding ? 'Adding the sample' : 'Removing the sample'} max={screen.total || 1} value={screen.total ? screen.done : undefined} />
-        <p className="soft">{adding ? 'This takes about half a minute. If you leave this page, you can go on later.' : 'This takes a few seconds.'}</p></Alone>;
+        <p className="soft">{adding ? 'This takes a moment. If you leave this page, you can go on from here later.' : 'This takes a moment.'}</p></Alone>;
     }
     case 'own': return setup && <Own backend={backend} setup={setup} made={(id) => void begin(id)} back={() => void begin()} />;
-    case 'start': return <>{notes}<Alone mood="waiting" say="A task is late. Is the date still on?">
-      <p>Still On finds the smallest change that saves your date, asks the people it affects, and changes Jira only when they have all agreed.</p>
+    case 'start': return <>{notes}<Alone mood="waiting" say="Find out if your date is still on.">
+      <p>Pick the task that is late, and you see which changes could save your date. The people they affect get a question, and Jira changes only when all of them have said yes.</p>
       {screen.problem && <p className="problem" role="alert">{curly(screen.problem.text)}</p>}
-      <div className="acts"><Button kind="main" off={!canEdit} onClick={() => void add()}>{screen.problem?.code === 'jira-down' ? 'Go on adding the sample' : 'Try it with a sample launch'}</Button><Button kind="link" onClick={() => put({ at: 'own' })}>Use my own tasks</Button></div>
-      {!canEdit && <p className="soft">You need permission to edit tasks in this project to add the sample or to watch a date.</p>}</Alone></>;
+      <div className="acts"><Button kind="main" off={!canEdit} onClick={() => void add()}>{screen.problem?.code === 'jira-down' ? 'Go on adding the sample' : 'Try it with a sample launch'}</Button><Button kind="link" off={!canEdit} onClick={() => put({ at: 'own' })}>Use your own tasks</Button></div>
+      {!canEdit && <p className="soft">You need permission to edit tasks in this project before you can add the sample or watch a date.</p>}</Alone></>;
     case 'calm': {
       const { plan: p } = screen.read, first = firstTry(p);
-      return frame(<Alone mood="yes" say={`${dayMonth(p.goal.date)} still holds.`}><p>Still On watches “{curly(p.title)}”, and none of its tasks is late.</p>
+      return frame(<Alone mood="yes" say={`You’re still on for ${dayMonth(p.goal.date)}.`}><p>None of the tasks behind “{curly(p.title)}” is late.</p>
         {screen.read.notes?.length ? <details><summary>What Still On had to assume</summary><ul>{screen.read.notes.map((n, i) => <li key={i}>{curly(inTitles(n.text, namesOf(p)))}</li>)}</ul></details> : null}
-        {first && <Button kind="main" onClick={async () => { put({ at: 'loading' }); const r = await desk.look(screen.read, first); put(r.ok ? r.data : { at: 'failed', text: r.problem.text, again: () => void open(p.id, demo) }); }}>Try what a delay would do</Button>}</Alone>);
+        {first && <Button kind="main" onClick={async () => { put({ at: 'loading' }); const r = await desk.look(screen.read, first); put(r.ok ? r.data : { at: 'failed', text: r.problem.text, again: () => void open(p.id, demo) }); }}>See what a delay would do</Button>}</Alone>);
     }
     case 'saved': return frame(<Saved screen={screen} busy={!!pending} visit={raw.open} undo={async () => {
       const r = await desk.call('undo', { rescue: screen.rescue.id, version: screen.rescue.version });
-      if (r.ok) { const left = r.data.conflicts; await open(screen.read.plan.id, demo); if (left.length) setNote(undone(left, namesOf(screen.read.plan, screen.rescue.log)).why); } else setNote(inTitles(r.problem.text, namesOf(screen.read.plan, screen.rescue.log)));
+      if (r.ok) { const left = [...new Set(r.data.conflicts.map((c) => c.task))]; await open(screen.read.plan.id, demo); if (left.length) setNote(leftAlone(left, namesOf(screen.read.plan, screen.rescue.log))); } else setNote(inTitles(r.problem.text, namesOf(screen.read.plan, screen.rescue.log)));
     }} />);
     case 'dashboard': break;
   }
@@ -107,13 +109,13 @@ export function Page({ backend: raw }: { backend: Backend }) {
     put({ at: 'dashboard', read: { ...(again?.ok ? again.data : read), rescue: now }, slip: now.slip });
   };
   const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && curly(`${mineAsked.say} ${mineAsked.key}`);
-  const broken = read.incomplete ? <Partial text={read.incomplete} /> : <Failed text="Something in this plan is unusual, and Still On could not draw it." again={() => void begin(read.plan.id)} />;
+  const broken = read.incomplete ? <Partial text={read.incomplete} /> : <Failed text="Something in this plan is unusual, so Still On can’t draw it." again={() => void begin(read.plan.id)} />;
   return (
     <>
       <Waiting call={pending} />
       {notes}
-      {kept.length > 0 && <p className="around" role="status">{undone(kept.map((task) => ({ task, field: 'end', expected: null, now: null })), names).why}</p>}
-      {title && <aside className="around"><b>You are asked, too.</b> {title} <Button kind="line" onClick={() => setAsked(true)}>Answer the question</Button></aside>}
+      {kept.length > 0 && <p className="around" role="status">{leftAlone(kept, names)}</p>}
+      {title && <aside className="around"><b>You have a question to answer, too.</b> {title} <Button kind="line" onClick={() => setAsked(true)}>Answer it</Button></aside>}
       <Safe key={round} instead={broken}><Dashboard world={desk} open={read} slip={slip} visit={raw.open} demo={demo} /></Safe>
       {asked && title && <Sheet label={title} close={() => setAsked(false)} end="Close without answering"><AnswerForm plan={read.plan} rescue={rescue!} option={mine!} person={setup!.me} names={names} busy={!!pending} problem={null} send={(a) => void answer(a)} own /></Sheet>}
       {more}
@@ -125,12 +127,12 @@ export function Page({ backend: raw }: { backend: Backend }) {
 function Saved({ screen: { read, rescue, edits }, busy, visit, undo }: { screen: Extract<Opened, { at: 'saved' }>; busy: boolean; visit: (url: string) => void; undo: () => Promise<void> }) {
   const names = namesOf(read.plan, rescue.log), until = rescue.record?.undoUntil, open = !until || until > new Date().toISOString();
   return (
-    <Alone mood="yes" say={`${dayMonth(read.plan.goal.date)} holds, and the new dates are in Jira.`} wide>
+    <Alone mood="yes" say={`You’re still on for ${dayMonth(read.plan.goal.date)}. The new dates are in Jira.`} wide>
       <table><thead><tr><th scope="col">Task</th><th scope="col">Before</th><th scope="col">Saved in Jira</th></tr></thead>
         <tbody>{rows(edits, read.plan, names).map((r) => <tr key={r.task}><th scope="row">{curly(r.title)}</th><td>{r.was}</td><td>{r.now}</td></tr>)}</tbody></table>
       {read.incomplete && <p className="soft">{curly(read.incomplete)}</p>}
-      <div className="acts">{open && <Button kind="line" off={busy} onClick={() => void undo()}>Undo in Jira</Button>}{rescue.record?.pageUrl && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</div>
-      {until && <p className="soft">{open ? `You can undo it until ${longDay(until.slice(0, 10))}.` : 'It is too late to undo this. Change the dates in Jira instead.'}</p>}
+      <div className="acts">{open && <Button kind="line" off={busy} onClick={() => void undo()}>Undo</Button>}{rescue.record?.pageUrl && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</div>
+      {until && <p className="soft">{open ? `You can undo it until ${longDay(until.slice(0, 10))}.` : 'It’s too late to undo this here. You can still change the dates in Jira.'}</p>}
     </Alone>
   );
 }

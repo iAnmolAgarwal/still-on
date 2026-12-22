@@ -16,12 +16,12 @@ it('asks once more when reading fails, and says so in words when that fails, too
   expect(await steady(raw, quick)('setup', {})).toEqual({ ok: true, data: 'here' });
   const dead = vi.fn().mockRejectedValue(new Error('offline')), r = await steady(dead, quick)('setup', {});
   expect(dead).toHaveBeenCalledTimes(2);
-  expect(r).toMatchObject({ ok: false, problem: { code: 'jira-down', text: expect.stringContaining('couldn’t reach Jira') } });
+  expect(r).toMatchObject({ ok: false, problem: { code: 'jira-down', text: expect.stringContaining('can’t reach Jira') } });
 });
 it('never repeats a call that writes by itself, and does not claim that nothing happened', async () => {
   const dead = vi.fn().mockRejectedValue(new Error('timeout')), r = await steady(dead, quick)('save', { rescue: 'r', version: 1 });
   expect(dead).toHaveBeenCalledTimes(1);
-  expect(r).toMatchObject({ ok: false, problem: { text: expect.stringContaining('doesn’t know whether that went through') } });
+  expect(r).toMatchObject({ ok: false, problem: { text: expect.stringContaining('isn’t clear whether that went through') } });
 });
 it('stops waiting for an answer that never comes, once', async () => {
   const never = vi.fn(() => new Promise(() => undefined));

@@ -36,7 +36,7 @@ export async function addSample({ call }: Pick<Backend, 'call'>, projectKey: str
     if (made >= total) return { ok: true, data: { plan } };
     still = made === last ? still + 1 : 0;
     last = made;
-    if (still > PATIENCE) return refuse('Adding the sample has stopped moving. Try again, and it goes on where it stopped.');
+    if (still > PATIENCE) return refuse('Adding the sample has stopped. Try again, and it goes on where it stopped.');
     if (still) await wait(1500);
   }
 }
@@ -55,7 +55,7 @@ export async function removeSample({ call }: Pick<Backend, 'call'>, tell: (left:
     tell(r.data.left);
     if (r.data.left === 0) return { ok: true, data: {} };
     still = r.data.removed ? 0 : still + 1;
-    if (still > PATIENCE) return refuse('Removing the sample has stopped moving. Try again, and it goes on where it stopped.');
+    if (still > PATIENCE) return refuse('Removing the sample has stopped. Try again, and it goes on where it stopped.');
     if (still) await wait(1500);
   }
 }

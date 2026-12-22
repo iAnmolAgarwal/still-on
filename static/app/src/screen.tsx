@@ -13,5 +13,5 @@ export const root = createRoot(document.getElementById('root')!);
 export function draw(backend: Backend) {
   const { task } = backend.here;
   document.documentElement.dataset.place = task ? 'panel' : 'page';
-  root.render(<Safe instead={<Failed text="Something went wrong on this page." again={reload} />}>{task ? <Panel backend={backend} task={task} /> : <Page backend={backend} />}</Safe>);
+  root.render(<Safe instead={<Failed text="This page stopped working." again={reload} />}>{task ? <Panel backend={backend} task={task} /> : <Page backend={backend} />}</Safe>);
 }

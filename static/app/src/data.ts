@@ -22,9 +22,9 @@ const LONGEST = 32_000;
 const FAST = 6_000;
 
 const LOST = {
-  read: 'Still On couldn’t reach Jira. Check your connection, then try again.',
+  read: 'Still On can’t reach Jira right now. Check your connection, then try again.',
   // True for every call that writes: each one recognises that it was asked before.
-  write: 'Jira took too long to answer, so Still On doesn’t know whether that went through. Try again. Nothing is done twice.',
+  write: 'Jira took too long to answer, so it isn’t clear whether that went through. Try again. Nothing is done twice.',
 };
 const lost = (name: Call): Reply<never> => ({ ok: false, problem: { code: 'jira-down', text: READS.has(name) ? LOST.read : LOST.write } });
 const isReply = (r: unknown): r is Reply<never> => { const x = r as { ok?: unknown; problem?: Problem } | null; return typeof x === 'object' && !!x && (x.ok === true ? 'data' in x : typeof x.problem?.text === 'string'); };

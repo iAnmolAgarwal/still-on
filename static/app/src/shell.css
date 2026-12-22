@@ -3,11 +3,17 @@
  * dashboard. Plain on purpose, with the designer's colours, until the designer has drawn them.
  */
 
+/* The strip above the dashboard would otherwise pull the page's background down with it. */
+#root{display:flow-root}
+
 /* The page has no height of its own: Jira makes the frame as high as the content, so nothing here may depend on the height of the frame. */
 .more{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 22px;padding:4px 22px 20px;color:var(--soft);font-size:13.5px}
 .more select{height:30px;margin-left:6px;padding:0 6px;border:1.5px solid var(--sand);border-radius:8px;background:var(--field);color:var(--ink)}
 .around{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;max-width:1396px;margin:14px auto 0;padding:9px 16px;border:1px solid var(--rim);border-radius:14px;background:var(--card);box-shadow:0 0 0 .5px var(--hair)}
+/* The same edges as the dashboard below it. */
 @media (max-width:1440px){.around{margin-left:22px;margin-right:22px}}
+@media (max-width:1290px){.around{margin-left:18px;margin-right:18px}}
+@media (max-width:1180px){.around{margin-left:20px;margin-right:20px}}
 .around .btn{margin-left:auto}
 .waiting-for{position:fixed;z-index:2;top:8px;left:0;right:0;display:flex;justify-content:center;pointer-events:none}
 .waiting-for span{padding:6px 16px;border-radius:20px;background:var(--go);color:var(--go-ink);font-size:13.5px;font-weight:600;box-shadow:3px 7px 12px -5px var(--shade-deep)}
@@ -15,9 +21,12 @@
 .problem,.said{padding:8px 11px;border-radius:10px;background:var(--tint)}
 .acts{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
 
+/* One card alone has no column beside it, at any width. */
+.dash.alone{grid-template-columns:minmax(0,1fr)}
 .alone .roomy{width:min(680px,100%)}
 .alone .soft,.alone .problem,.alone .said{font-size:14px}
-.alone progress{width:100%;height:14px;accent-color:var(--yes)}
+.alone progress{appearance:none;width:100%;height:10px;border:0;border-radius:5px;background:var(--sand);overflow:hidden}
+.alone progress::-webkit-progress-bar{background:var(--sand)}.alone progress::-webkit-progress-value{background:var(--yes);transition:width .3s}.alone progress::-moz-progress-bar{background:var(--yes)}
 .alone table{margin-top:4px}.alone td,.alone tbody th{padding:8px 12px 8px 0;border-top:1px solid var(--line)}.alone tbody th{font-weight:600}
 .alone ul{margin-top:6px}
 
