@@ -163,6 +163,20 @@ export async function readCurrent(store: Store, plan: string): Promise<RescueRec
   const id = await readActive(store, plan);
   return (id && (await readRescue(store, id))) || null;
 }
+/** The same for many plans in a few requests. Only for showing: storage doesn't promise that a batch is quite up to date. */
+export async function readCurrents(store: Store, plans: string[]): Promise<Map<string, RescueRecord>> {
+  const active = await store.getMany<string>(plans.map(activeKey));
+  const heads = await store.getMany<number>([...active.values()].map(headKey));
+  const at = (id: string, more = 0) => rescueKey(id, (heads.get(headKey(id)) ?? 1) + more);
+  const found = await store.getMany<RescueRecord>([...active.values()].flatMap((id) => [at(id), at(id, 1)]));
+  const result = new Map<string, RescueRecord>();
+  for (const plan of plans) {
+    const id = active.get(activeKey(plan));
+    const rescue = id && (found.has(at(id, 1)) ? await readRescue(store, id) : found.get(at(id)));
+    if (rescue) result.set(plan, rescue);
+  }
+  return result;
+}
 const readActive = (store: Store, plan: string) => store.get<string>(activeKey(plan));
 
 /**

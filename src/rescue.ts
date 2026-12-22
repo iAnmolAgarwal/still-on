@@ -18,6 +18,13 @@ export function allSlips(view: View, slip: Slip): Slip[] {
 export const everyOption = (r: { options: Option[]; answers: Answer[] }): Option[] => [...r.options, ...r.answers.flatMap((a) => (a.verdict === 'counter' ? [a.offer] : []))];
 export const waitingFor = (r: RescueRecord) => (r.chosen ? agreement(r.chosen, r.options, r.answers).waiting : []);
 
+/** The open question on this task, if there is one. The label on the task and the panel behind it both go by this. */
+export const questionOn = (r: RescueRecord | null | undefined, task: TaskId): Option | undefined => {
+  if (r?.stage !== 'asking') return undefined;
+  const open = new Set(waitingFor(r).map((w) => w.option));
+  return everyOption(r).find((o) => o.change.task === task && open.has(o.id));
+};
+
 export const mergeOptions = (first: Option[], more: Option[]) => [...first, ...more.filter((m) => !first.some((f) => f.id === m.id))];
 
 /** Tasks whose dates, owner, status or links in Jira differ from what the rescue was calculated from, and tasks it didn't know. */

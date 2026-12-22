@@ -62,4 +62,41 @@ describe('the label on a task', () => {
     await ok('save', l.as('boss'), { rescue: done.id, version: done.version });
     expect(await panelStatus(app(l), at('KET-2'))).toMatchObject({ status: { value: { label: 'Agreed' } } });
   });
+
+  /** The first plan asks Cara about packing, the second asks Ben about printing. */
+  const twoPlans = async () => {
+    const l = await launch();
+    const second = await ok('createPlan', l.as('boss'), { title: 'Brochures', date: '2027-01-12', jql: 'key in (KET-2)' });
+    await ok('forgetOption', l.as('cara'), { task: 'KET-3', option: l.options.together.id });
+    const first = await asking(l, { task: 'KET-1', days: 1 });
+    expect(first.chosen!.toAsk).toEqual(['cara']);
+    return { l, second: await asking({ ...l, plan: second.id }, { task: 'KET-2', days: 1 }), first };
+  };
+
+  it('says "Question" exactly when the panel shows one, also when a task is in two plans', async () => {
+    const { l, first, second } = await twoPlans();
+    for (const [task, rescue] of [['KET-2', second.id], ['KET-3', first.id], ['KET-5', null]] as const) {
+      const label = await panelStatus(app(l), at(task));
+      const { question } = await ok('readTask', l.as('boss'), { task });
+      expect(question?.rescue.id ?? null, task).toBe(rescue);
+      expect('status' in label && label.status.value.label, task).toBe(rescue ? 'Question' : false);
+    }
+  });
+
+  it('shows an open question before something that was agreed in another plan', async () => {
+    const { l, first, second } = await twoPlans();
+    const done = await allAgree(l, first);
+    await ok('save', l.as('boss'), { rescue: done.id, version: done.version });
+    expect((await ok('readTask', l.as('ben'), { task: 'KET-2' })).question!.rescue.id).toBe(second.id);
+    expect(await panelStatus(app(l), at('KET-2'))).toMatchObject({ status: { value: { label: 'Question' } } });
+  });
+
+  it('needs a handful of storage requests however many plans there are', async () => {
+    const l = await launch();
+    for (let i = 0; i < 24; i++) await ok('createPlan', l.as('boss'), { title: `Plan ${i}`, date: '2027-01-15' });
+    await asking(l);
+    const before = l.store.requests;
+    expect(await panelStatus(app(l), at('KET-2'))).toMatchObject({ status: { value: { label: 'Question' } } });
+    expect(l.store.requests - before).toBeLessThanOrEqual(5);
+  });
 });

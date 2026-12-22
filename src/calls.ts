@@ -11,10 +11,10 @@ import { path, type Caller } from './ports';
 import { same } from './same';
 import { addSample, removeSample } from './sample';
 import {
-  addTo, flip, forgetRescue, plansIn, plansWatching, readOptions, readRescue, takePlace,
+  addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
   writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
-import { agreedHere, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, recalculate, slipText, upToDate, waitingFor } from './rescue';
+import { agreedHere, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
 import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
 import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, questionText, say } from './words';
@@ -579,13 +579,15 @@ const drop: Handler<'drop'> = async (caller, asked) => {
   return hider(view, everyOption(next)).rescue(next);
 };
 
-/** The plans a task takes part in, the one with a running rescue first. */
+/** The plans a task takes part in: first the one with a question about it, then those with a running rescue. */
 async function plansOf(caller: Caller, project: string, task: TaskId): Promise<PlanRecord[]> {
   const { store } = caller.world;
-  const ids = [...new Set([...((await store.get<string[]>(plansWatching(project))) ?? []), ...((await store.get<string[]>(plansIn(project))) ?? [])])];
+  const lists = await store.getMany<string[]>([plansWatching(project), plansIn(project)]);
+  const ids = [...new Set([...(lists.get(plansWatching(project)) ?? []), ...(lists.get(plansIn(project)) ?? [])])];
   const records = [...(await store.getMany<PlanRecord>(ids.map((id) => `plan:${id}`))).values()].filter((r) => r.own.includes(task) || r.elsewhere.includes(task));
-  const active = await store.getMany<string>(records.map((r) => `active:${r.id}`));
-  return records.sort((a, b) => Number(active.has(`active:${b.id}`)) - Number(active.has(`active:${a.id}`)));
+  const rescues = await readCurrents(store, records.map((r) => r.id));
+  const rank = ({ id }: PlanRecord) => { const r = rescues.get(id); return questionOn(r, task) ? 2 : r && isOpen(r) ? 1 : 0; };
+  return records.sort((a, b) => rank(b) - rank(a));
 }
 
 const readTask: Handler<'readTask'> = async (caller, asked) => {
@@ -603,8 +605,7 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
     const plan = toPlan(view);
     const asking = view.rescue?.stage === 'asking' ? view.rescue : null;
     const show = hider(view, asking ? everyOption(asking) : []);
-    const waiting = asking ? waitingFor(asking) : [];
-    const option = asking && everyOption(asking).find((o) => o.change.task === seen.key && waiting.some((w) => w.option === o.id));
+    const option = questionOn(asking, seen.key);
     if (!view.inside && !option?.ask.includes(caller.person)) continue;
     const all = view.inside ? await optionsFor(caller, view, plan, notice(view)) : [];
     const suggested = hider(view, all).options(all).filter((o) => o.source === 'evidence' && o.change.task === seen.key);
