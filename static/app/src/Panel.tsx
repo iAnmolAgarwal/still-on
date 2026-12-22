@@ -3,10 +3,10 @@ import { useId, useMemo, useState } from 'react';
 import { steps, Waiting } from './Bits';
 import { watched, type Backend } from './data';
 import type { Api, Call, Change, Option, Plan } from './look/core';
-import { curly } from './look/dash/say';
+import { curly, requestOf } from './look/dash/say';
 import { TaskPanel } from './look/dash/TaskPanel';
 import { Button } from './look/dash/ui';
-import { costs, inTitles, namesOf, request } from './look/words';
+import { costs, inTitles, namesOf } from './look/words';
 
 type Task = Api['readTask']['reply'];
 export function Panel({ backend, task }: { backend: Backend; task: string }) {
@@ -28,8 +28,8 @@ function Could({ data, plan, task, call }: { data: Task; plan: Plan; task: strin
     <section className="could" aria-label="What could change on this task">
       <h2>What could you change on this task?</h2>
       <p className="soft">Write it down before anything is late. Nothing changes until the people it affects have said yes.</p>
-      {data.recorded.length > 0 && <ul>{data.recorded.map((o) => <li key={o.id}><div><b>{curly(request(o, names))}</b><small>{curly(costs([o], names))}</small></div><Button kind="link" off={busy} onClick={() => void forget(o.id)}>Remove<span className="hear"> “{request(o, names)}”</span></Button></li>)}</ul>}
-      {data.suggested.length > 0 && <><h3>Worth asking, from earlier work</h3><ul>{data.suggested.map((o) => <li key={o.id}><div><b>{curly(request(o, names))}?</b><small>{o.evidence.map((e) => curly(inTitles(e.text, names))).join(' ')}</small></div><Button kind="link" onClick={() => setWriting(o)}>Use this</Button></li>)}</ul></>}
+      {data.recorded.length > 0 && <ul>{data.recorded.map((o) => <li key={o.id}><div><b>{requestOf(o, names, null)}</b><small>{curly(costs([o], names))}</small></div><Button kind="link" off={busy} onClick={() => void forget(o.id)}>Remove<span className="hear"> “{requestOf(o, names, null)}”</span></Button></li>)}</ul>}
+      {data.suggested.length > 0 && <><h3>Worth asking, from earlier work</h3><ul>{data.suggested.map((o) => <li key={o.id}><div><b>{requestOf(o, names, null)}?</b><small>{o.evidence.map((e) => curly(inTitles(e.text, names))).join(' ')}</small></div><Button kind="link" onClick={() => setWriting(o)}>Use this</Button></li>)}</ul></>}
       {problem && <p className="problem" role="alert">{curly(inTitles(problem, names))}</p>}
       {writing ? <Write key={writing === true ? 'new' : writing.id} from={writing === true ? null : writing} task={task} plan={plan} call={call} done={() => { setWriting(null); void again(); }} cancel={() => setWriting(null)} />
         : own && own.status !== 'done' && <Button kind="line" onClick={() => setWriting(true)}>Write down a change</Button>}

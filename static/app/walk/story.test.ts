@@ -149,7 +149,7 @@ describe('five tasks of somebody’s own, where nobody has written anything down
     await picture(p, '07 The panel, nothing is asked'); await press(p, 'Write down a change');
     await p.app.getByLabel('How many working days fewer?').fill('2'); await p.app.getByLabel('How would you do it?').fill('Taste fewer dishes'); await p.app.getByLabel('What would be lost?').fill('four dishes');
     await picture(p, '08 The panel, writing down a change');
-    await press(p, 'Write it down'); await sees(p, 'Taste fewer dishes'); await picture(p, '09 The panel, a change is written down');
+    const open = await settles(p); await press(p, 'Write it down'); await sees(p, 'Taste fewer dishes'); expect(await settles(p)).toBeLessThan(open - 200); await picture(p, '09 The panel, a change is written down');
   };
   const late = (j: Jira) => { j.jira.get('KET-2').due = '2027-01-14'; };
 

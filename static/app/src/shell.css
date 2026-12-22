@@ -5,6 +5,8 @@
 
 /* The strip above the dashboard would otherwise pull the page's background down with it. */
 #root{display:flow-root}
+/* As high as the frame would mean: it grows with a form, and never shrinks again when the form is gone. */
+body:has(.panel){min-height:0}
 
 /* The page has no height of its own: Jira makes the frame as high as the content, so nothing here may depend on the height of the frame. */
 .more{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 22px;padding:4px 22px 20px;color:var(--soft);font-size:13.5px}
@@ -12,7 +14,7 @@
 .around{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;max-width:1396px;margin:14px auto 0;padding:9px 16px;border:1px solid var(--rim);border-radius:14px;background:var(--card);box-shadow:0 0 0 .5px var(--hair)}
 /* The same edges as the dashboard below it. */
 @media (max-width:1440px){.around{margin-left:22px;margin-right:22px}}
-@media (max-width:1290px){.around{margin-left:18px;margin-right:18px}}
+@media (max-width:1290px){.around{margin-left:16px;margin-right:16px}}
 @media (max-width:1180px){.around{margin-left:20px;margin-right:20px}}
 .around .btn{margin-left:auto}
 .waiting-for{position:fixed;z-index:2;top:8px;left:0;right:0;display:flex;justify-content:center;pointer-events:none}

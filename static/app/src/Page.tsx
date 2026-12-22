@@ -6,7 +6,7 @@ import { addSample, Desk, removeSample, shelf, type Opened } from './flow';
 import { agreement, applyAnswers, type Answer, type Call, type Problem, type Rescue, type Setup } from './look/core';
 import { AnswerForm } from './look/dash/AnswerForm';
 import { Dashboard } from './look/dash/Dashboard';
-import { curly, dayMonth } from './look/dash/say';
+import { curly, dayMonth, digits } from './look/dash/say';
 import { Failed, Loading, Partial } from './look/dash/States';
 import { Button, Sheet } from './look/dash/ui';
 import { firstTry, question, rows } from './look/story';
@@ -108,7 +108,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
     const again = r.ok ? null : await desk.call('readPlan', { plan: read.plan.id });
     put({ at: 'dashboard', read: { ...(again?.ok ? again.data : read), rescue: now }, slip: now.slip });
   };
-  const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && curly(`${mineAsked.say} ${mineAsked.key}`);
+  const mineAsked = mine && rescue?.chosen ? question(mine, setup!.me, read.plan, names, rescue.chosen.schedule) : null, title = mineAsked && curly(digits(`${mineAsked.say} ${mineAsked.key}`));
   const broken = read.incomplete ? <Partial text={read.incomplete} /> : <Failed text="Something in this plan is unusual, so Still On can’t draw it." again={() => void begin(read.plan.id)} />;
   return (
     <>
