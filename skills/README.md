@@ -32,7 +32,7 @@ claude mcp add --transport http --scope user still-on https://mcp.atlassian.com/
 
 Then start `claude`, type `/mcp`, choose still-on and authenticate.
 
-**Claude** (web and desktop): open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**, and paste the address. On Team and Enterprise plans an owner adds it first, under **Organization settings > Connectors**.
+**Claude** on claude.ai: open [claude.ai/customize/connectors](https://claude.ai/customize/connectors), choose **Add**, then **Add custom connector**, and paste the address. On Team and Enterprise plans an owner adds it first, under **Organization settings > Connectors**.
 
 **Codex**
 
