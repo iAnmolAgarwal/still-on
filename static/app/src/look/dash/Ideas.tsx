@@ -28,7 +28,7 @@ export function Ideas({ ideas, goal, offers, asked, names }: { ideas: Idea[]; go
             <td className="then"><Icon name="check" size={15} />{shortDay(goal, names.today)}</td>
           </tr>))}</tbody>
       </table>}
-      <p className="reason"><b>{ideas.length ? 'You need only one yes.' : 'You need several people to help.'}</b> Everybody can also write down what they can offer, on their own task in Jira.</p>
+      <p className="reason">{!ideas.length && <b>You need several people to help. </b>}Everybody can also write down what they can offer, on their own task in Jira.</p>
     </Card>
   );
 }
