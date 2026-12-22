@@ -248,13 +248,19 @@ const reordered = (v: unknown): unknown => (Array.isArray(v) ? v.map(reordered) 
 export class MemoryStore implements Store {
   data = new Map<string, string>();
   bytesRead = 0; bytesWritten = 0;
+  /** Requests as the real adapter in forge.ts makes them: 25 keys go in one. */
+  requests = 0;
+  private static batches = (keys: string[]) => Math.ceil(new Set(keys).size / 25);
   private check(key: string) { if (!KEY_RULE.test(key) || key.length > 500) throw new Error(`Storage refuses the key ${key}`); }
-  async get<T>(key: string) { this.check(key); const text = this.data.get(key); this.bytesRead += text?.length ?? 1024; return text === undefined ? undefined : reordered(JSON.parse(text)) as T; }
-  async getMany<T>(keys: string[]) { const found = new Map<string, T>(); for (const k of keys) { const v = await this.get<T>(k); if (v !== undefined) found.set(k, v); } return found; }
-  async set(key: string, value: unknown) { this.check(key); const text = JSON.stringify(value); if (text === undefined || text === 'null') throw new Error('Storage refuses empty values'); if (text.length > 240 * 1024) throw new Error('Storage refuses values over 240 KiB'); this.bytesWritten += text.length; this.data.set(key, text); }
-  async claim(key: string, value: unknown) { if (this.data.has(key)) return false; await this.set(key, value); return true; }
-  async remove(keys: string[]) { keys.forEach((k) => this.data.delete(k)); }
-  async list(prefix: string) { return [...this.data.keys()].filter((k) => k.startsWith(prefix)); }
+  async get<T>(key: string) { this.requests += 1; return this.read<T>(key); }
+  private read<T>(key: string) { this.check(key); const text = this.data.get(key); this.bytesRead += text?.length ?? 1024; return text === undefined ? undefined : reordered(JSON.parse(text)) as T; }
+  async getMany<T>(keys: string[]) { const found = new Map<string, T>(); this.requests += MemoryStore.batches(keys); for (const k of keys) { const v = this.read<T>(k); if (v !== undefined) found.set(k, v); } return found; }
+  async set(key: string, value: unknown) { this.requests += 1; this.write(key, value); }
+  private write(key: string, value: unknown) { this.check(key); const text = JSON.stringify(value); if (text === undefined || text === 'null') throw new Error('Storage refuses empty values'); if (Buffer.byteLength(text) > 240 * 1024) throw new Error('Storage refuses values over 240 KiB'); this.bytesWritten += text.length; this.data.set(key, text); }
+  /** The real one looks again when the first write is refused, to tell "already there" from a failure. */
+  async claim(key: string, value: unknown) { this.requests += 1; if (this.data.has(key)) { this.requests += 1; return false; } this.write(key, value); return true; }
+  async remove(keys: string[]) { this.requests += MemoryStore.batches(keys); keys.forEach((k) => this.data.delete(k)); }
+  async list(prefix: string) { this.requests += 1; return [...this.data.keys()].filter((k) => k.startsWith(prefix)); }
 }
 
 export interface Site { jira: FakeJira; store: MemoryStore; world(person: string): World; as(person: string, project?: string | null, via?: Caller['via']): Caller; clock: { now: number }; slept: number[] }

@@ -80,6 +80,8 @@ export interface RescueRecord extends Omit<Rescue, 'log'> {
   askedWith?: number;
   /** The last save failed and nothing else happened since. Asking with its version again means: try again. */
   failed?: { askedWith: number; version: number };
+  /** Versions that are still stored, and when each was written. */
+  written?: { version: number; at: number }[];
 }
 
 export const planKey = (id: string) => `plan:${id}`;
@@ -118,12 +120,20 @@ export async function readRescue(store: Store, id: string): Promise<RescueRecord
   }
   return latest;
 }
-/** Writes the next version. False when somebody else already wrote it. */
-export async function writeRescue(store: Store, record: RescueRecord): Promise<boolean> {
-  if (!(await store.claim(rescueKey(record.id, record.version), record))) return false;
+/**
+ * How long a replaced version stays. A slow call still means to write the version after the one it read. If that
+ * key were free again, its write would go through and bring back answers people have changed since. No call lives this long.
+ */
+const KEEP_VERSIONS = 15 * 60_000;
+/** Writes the next version and returns it as stored, or null when somebody else already wrote it. */
+export async function writeRescue(store: Store, record: RescueRecord, at: number): Promise<RescueRecord | null> {
+  const written = record.written ?? [];
+  const old = written.filter((w) => w.version <= record.version - 2 && at - w.at > KEEP_VERSIONS);
+  const next = { ...record, written: [...written.filter((w) => !old.includes(w)), { version: record.version, at }] };
+  if (!(await store.claim(rescueKey(record.id, record.version), next))) return null;
   await store.set(headKey(record.id), record.version);
-  if (record.version > 2) await store.remove([rescueKey(record.id, record.version - 2)]);
-  return true;
+  if (old.length) await store.remove(old.map((w) => rescueKey(record.id, w.version)));
+  return next;
 }
 
 /**

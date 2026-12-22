@@ -205,8 +205,9 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
     if (first && !['saved', 'undone', 'dropped'].includes(first.stage)) throw new Stop({ code: 'stale', text: 'Somebody else just started asking about this plan.', latest: hider(view, everyOption(first)).rescue(first) });
     await setActive(store, record.plan, record.id);
   }
-  await writeRescue(store, record);
-  return finishStart(caller, view, plan, record, result);
+  // Its id is new, so nobody can have written this version before.
+  const written = (await writeRescue(store, record, now().getTime()))!;
+  return finishStart(caller, view, plan, written, result);
 };
 async function finishStart(caller: Caller, view: View, plan: Plan, record: RescueRecord, result: RepairResult) {
   const asked = await askPeople(caller, plan, record);
@@ -222,9 +223,10 @@ async function askPeople(caller: Caller, plan: Plan, record: RescueRecord): Prom
   if (!open.length) return record;
   // Marked as asked before posting: after a crash a comment can be missing, but never be there twice.
   const next = { ...record, asked: [...record.asked, ...open.map((o) => o.id)], nudgedAt: caller.world.now().getTime(), version: record.version + 1 };
-  if (!(await writeRescue(caller.world.store, next))) return (await readRescue(caller.world.store, record.id))!;
+  const written = await writeRescue(caller.world.store, next, next.nudgedAt);
+  if (!written) return (await readRescue(caller.world.store, record.id))!;
   await postQuestions(caller, plan, record, open, '');
-  return next;
+  return written;
 }
 
 async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, options: Option[], lead: string) {
@@ -291,8 +293,8 @@ async function openRescue(caller: Caller, id: unknown, version: unknown, door: '
 
 /** Writes the next version, or tells the caller that somebody was faster. */
 async function advance(caller: Caller, view: View, record: RescueRecord): Promise<RescueRecord> {
-  const next = { ...record, version: record.version + 1 };
-  if (await writeRescue(caller.world.store, next)) return next;
+  const next = await writeRescue(caller.world.store, { ...record, version: record.version + 1 }, caller.world.now().getTime());
+  if (next) return next;
   const latest = (await readRescue(caller.world.store, record.id))!;
   throw new Stop({ code: 'stale', text: 'Somebody else was faster. Here is how it stands now.', latest: hider(view, everyOption(latest)).rescue(latest) });
 }
@@ -453,9 +455,10 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
       ...(page && 'url' in page ? ['Wrote down the decision in Confluence.'] : []),
     ];
     if (told.length || news.length) {
-      const at = caller.world.now().toISOString();
+      const now = caller.world.now();
+      const at = now.toISOString();
       const wanted = { ...record, told: [...record.told, ...told], version: record.version + 1, record: { ...record.record, ...(page && 'url' in page ? { pageUrl: page.url } : {}) }, log: [...record.log, ...news.map((text) => ({ at, who: 'plan-b' as const, text }))] };
-      next = (await writeRescue(caller.world.store, wanted)) ? wanted : (await readRescue(caller.world.store, record.id))!;
+      next = (await writeRescue(caller.world.store, wanted, now.getTime())) ?? (await readRescue(caller.world.store, record.id))!;
     }
   }
   return { rescue: hider(view, everyOption(next)).rescue(next), edits: next.edits as JiraEdit[] };

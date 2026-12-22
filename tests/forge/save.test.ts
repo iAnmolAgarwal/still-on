@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
-import { allAgree, asking, launch, ok, problem, say } from './launch';
+import { allAgree, asking, launch, ok, problem, say, type Launch } from './launch';
 import { START, type Site } from './fake';
 
 const isPut = (key?: string) => (r: { method: string; path: string }) => r.method === 'PUT' && (!key || r.path.endsWith(key));
@@ -268,6 +268,33 @@ it('does not call the old owner by the name of the new one while a handover is h
   const { plan } = await ok('readPlan', l.as('boss'), { plan: l.plan });
   expect(plan.tasks.find((t) => t.id === 'KET-2')!.owner).toBe('ben');
   expect(plan.people.find((p) => p.id === 'ben')!.name).not.toBe('Dan');
+});
+
+/** Starts a save that waits right before the request `at`, while `meanwhile` happens. */
+const slowSave = async (l: Launch, asked: { rescue: string; version: number }, at: string, meanwhile: () => Promise<unknown>) => {
+  const slow = l.as('boss');
+  const { http } = slow.world;
+  let arrived = () => {};
+  let go = () => {};
+  const there = new Promise<void>((done) => { arrived = done; });
+  const wait = new Promise<void>((done) => { go = done; });
+  slow.world = { ...slow.world, http: async (r) => { if (r.path.includes(at)) { arrived(); await wait; } return http(r); } };
+  const saving = handle('save', slow, asked);
+  await there;
+  await meanwhile();
+  go();
+  return saving;
+};
+
+it('does not save after somebody took their yes back, however much happened while the save was on its way', async () => {
+  const { l, rescue, asked, start } = await agreed();
+  const reply = await slowSave(l, asked, 'permissions/check', async () => {
+    const no = await say(l, rescue, 'ben', l.options.print.id, { verdict: 'no', reason: 'The press broke' });
+    const { version } = await allAgree(l, no.rescue);
+    expect(version).toBeGreaterThanOrEqual(asked.version + 3);
+  });
+  expect(reply).toMatchObject({ ok: false, problem: { code: 'stale', latest: { stage: 'agreed' } } });
+  expect(l.jira.snapshot()).toEqual(start);
 });
 
 it('saves on the second press when the reply about the failed first one got lost', async () => {
