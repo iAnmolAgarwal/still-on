@@ -32,6 +32,9 @@ export interface Seen {
   projectName: string;
   owner: PersonId | null;
   ownerName: string | null;
+  /** Whoever has it in Jira. Differs from `owner` only on sample tasks, which belong to made-up people. */
+  assignee: PersonId | null;
+  assigneeName: string | null;
   status: 'todo' | 'doing' | 'done';
   start: Day | null;
   end: Day | null;
@@ -140,6 +143,8 @@ export function readIssue(issue: any, fields: Fields): Seen {
     projectName: mark.project ?? f.project?.name ?? '',
     owner: mark.owner ?? f.assignee?.accountId ?? null,
     ownerName: mark.owner ? null : f.assignee?.displayName ?? null,
+    assignee: f.assignee?.accountId ?? null,
+    assigneeName: f.assignee?.displayName ?? null,
     status: category === 'done' ? 'done' : category === 'indeterminate' ? 'doing' : 'todo',
     start: startField ? day(f[startField]) : mark.start ?? null,
     end: day(f.duedate) ?? mark.end ?? null,

@@ -3,6 +3,7 @@ import { handle } from '../../src/calls';
 import type { Site } from './fake';
 import { allAgree, ok, problem, say } from './launch';
 import { site } from './fake';
+import { undoAll, writeAll } from '../../src/write';
 
 const empty = (options = {}) => { const s = site('2027-01-04'); s.jira.project('KET', options).person('boss', 'Bo'); return s; };
 /** Presses the button until it is done, the way the page does. */
@@ -248,6 +249,34 @@ describe('the sample launch', () => {
       expect(s.jira.issues.size).toBe(tasks.length * 2);
       const { plan: read } = await ok('readPlan', s.as('boss'), { plan: second.plan });
       expect(read.tasks.some((t) => tasks.includes(t.id))).toBe(false);
+    });
+
+    it('leaves tasks that nobody made up owns in somebody\'s own plan', async () => {
+      const s = keeping();
+      s.jira.person('ben', 'Ben');
+      await add(s);
+      await removed(s);
+      const named = (title: string) => [...s.jira.issues.values()].find((i) => i.summary === title)!;
+      // Somebody has taken one of them on in Jira since.
+      named('Pack 500 kettles').assignee = 'ben';
+      const { id: plan } = await ok('createPlan', s.as('boss'), { title: 'My own launch', date: '2027-01-29' });
+      const { plan: read } = await ok('readPlan', s.as('boss'), { plan });
+      expect(read.people).toEqual([{ id: 'ben', name: 'Ben' }]);
+      const task = (title: string) => read.tasks.find((t) => t.title === title)!;
+      expect(task('Print the boxes').owner).toBeNull();
+      expect(task('Pack 500 kettles').owner).toBe('ben');
+      expect((await ok('listTasks', s.as('boss'), { query: 'Print the boxes' })).tasks[0]).toMatchObject({ owner: null });
+      // So whoever writes a change down is asked, and giving the task to somebody can be saved and undone.
+      const id = task('Print the boxes').id;
+      const option = await ok('recordOption', s.as('boss'), { task: id, change: { kind: 'handover', task: id, to: 'ben' }, hurt: 1, loses: '' });
+      expect(option.ask).toEqual(['ben']);
+      const faster = await ok('recordOption', s.as('boss'), { task: id, change: { kind: 'shorten', task: id, days: 4 }, hurt: 1, loses: '' });
+      expect(faster.ask).toEqual(['boss']);
+      const handover = [{ task: id, field: 'owner' as const, from: null, to: 'ben' }];
+      expect(await writeAll(s.as('boss'), handover, () => false)).toMatchObject({ ok: true });
+      expect(named('Print the boxes').assignee).toBe('ben');
+      expect(await undoAll(s.as('boss'), handover)).toEqual([]);
+      expect(named('Print the boxes').assignee).toBeNull();
     });
 
     it('frees the page when it is removed halfway through adding', async () => {

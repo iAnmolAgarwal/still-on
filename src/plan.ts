@@ -2,7 +2,7 @@ import type { Change, Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } fr
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import { once, type Caller } from './ports';
-import { addTo, plansWatching, isId, isOpen, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
+import { addTo, plansWatching, isId, isMadeUp, isOpen, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
 import { same } from './same';
 import { JiraRefused, stop } from './trouble';
 
@@ -54,7 +54,9 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   const today = dayIn(record.timeZone, caller.world.now());
   const byApp = new Map<TaskId, Seen>();
   const byPerson = new Map<TaskId, Seen>();
-  const keep = (into: Map<TaskId, Seen>, tasks: Seen[]) => tasks.forEach((t) => into.set(t.key, t));
+  // Tasks can be left over from a sample that was removed. Outside the sample nobody can answer for its people.
+  const real = (t: Seen): Seen => (!record.sample && isMadeUp(t.owner) ? { ...t, owner: t.assignee, ownerName: t.assigneeName } : t);
+  const keep = (into: Map<TaskId, Seen>, tasks: Seen[]) => tasks.forEach((t) => into.set(t.key, real(t)));
   const nobody = caller.via === 'background';
   // Also those that Jira didn't give, because they are hidden or gone. Asking again gives the same.
   const tried = new Set<TaskId>();

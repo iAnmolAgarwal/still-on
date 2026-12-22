@@ -89,7 +89,7 @@ const listTasks: Handler<'listTasks'> = async (caller, asked) => {
   const key = caller.projectKey;
   if (!key) throw stop('bad-input', 'Open Still On from a Jira project.');
   const query = clean(asked.query, 100);
-  const shown = (tasks: Seen[], more: boolean) => ({ tasks: tasks.map((t) => ({ id: t.key, title: t.title, owner: t.ownerName ?? (t.owner?.startsWith('demo:') ? t.owner.slice(5).replace(/^./, (c) => c.toUpperCase()) : null), start: t.start, end: t.end })), more });
+  const shown = (tasks: Seen[], more: boolean) => ({ tasks: tasks.map((t) => ({ id: t.key, title: t.title, owner: t.assigneeName, start: t.start, end: t.end })), more });
   const number = /^(?:[a-z][a-z0-9_]*-)?(\d+)$/i.exec(query);
   if (number) return shown((await fetchTasks(caller, 'user', [`${key}-${number[1]}`])).filter((t) => t.status !== 'done'), false);
   // Only letters and digits go into the search, because everything else means something in Jira's query language.
@@ -673,7 +673,7 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
 };
 
 /** Asked for this very task: the plan can be in another project, and Jira can lock single tasks. */
-const mayDescribe = async (caller: Caller, task: Seen) => task.owner === caller.person || !(await lacking(caller, new Map([['EDIT_ISSUES' as const, [task]]]))).length;
+const mayDescribe = async (caller: Caller, task: Seen) => [task.owner, task.assignee].includes(caller.person) || !(await lacking(caller, new Map([['EDIT_ISSUES' as const, [task]]]))).length;
 
 const recordOption: Handler<'recordOption'> = async (caller, asked) => {
   const key = textIn(asked.task, 'the task', 40);

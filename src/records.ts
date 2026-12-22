@@ -49,12 +49,14 @@ export interface TaskEdit { task: TaskId; field: 'start' | 'end' | 'owner' | 'sk
 export const flip = (edit: TaskEdit): TaskEdit => ({ ...edit, from: edit.to, to: edit.from });
 
 /** What Jira holds now for the thing this edit is about. */
+export const isMadeUp = (person: PersonId | null): boolean => !!person?.startsWith('demo:');
 export function valueNow(task: Seen | undefined, edit: TaskEdit): string | null | undefined {
   if (!task) return undefined;
   switch (edit.field) {
     case 'start': return task.start;
     case 'end': return task.end;
-    case 'owner': return task.owner;
+    // Made-up people only exist in the sample. In a change between real people, what counts is who has it in Jira.
+    case 'owner': return [task.owner, edit.from, edit.to].filter((p) => p?.startsWith('demo:')).length === 1 && isMadeUp(task.owner) ? task.assignee : task.owner;
     case 'skip': return task.skipped ? 'skipped' : null;
     case 'link': { const blocker = edit.from ?? edit.to!; return task.blockers.some((b) => b.key === blocker) ? blocker : null; }
   }
