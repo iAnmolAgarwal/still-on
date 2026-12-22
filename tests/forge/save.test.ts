@@ -428,6 +428,19 @@ describe('the same save again', () => {
   });
 });
 
+it('undoes a save although the same save is asked for once more in the middle', async () => {
+  const { l, asked, start } = await agreed();
+  const { rescue: saved } = await ok('save', l.as('boss'), asked);
+  l.jira.get('KET-2').comments = [];
+  const slow = l.as('boss');
+  const { http } = slow.world;
+  let again: unknown;
+  slow.world = { ...slow.world, http: async (r) => { if (r.method === 'PUT' && !again) again = await handle('save', l.as('boss'), asked); return http(r); } };
+  expect((await ok('undo', slow, { rescue: saved.id, version: saved.version })).rescue.stage).toBe('undone');
+  expect(again).toMatchObject({ ok: false, problem: { code: 'bad-input' } });
+  expect(l.jira.snapshot()).toEqual(start);
+});
+
 describe('undo', () => {
   it('restores Jira exactly and can be repeated', async () => {
     const { l, asked, start } = await agreedOnMore();

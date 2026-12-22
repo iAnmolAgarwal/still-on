@@ -414,11 +414,12 @@ const save: Handler<'save'> = async (caller, asked) => {
   const { world } = caller;
   const at = world.now().toISOString();
   // The same save again: it is done, so only what is missing afterwards (comments, the page) is finished.
+  if (busy) throw stop('bad-input', record.busy!.what === 'undo' ? 'This is being undone right now. Give it a few seconds, then reload.' : 'This is being saved right now. Give it a few seconds, then reload.');
+  if (record.busy?.what === 'undo') throw stop('bad-input', 'An undo stopped halfway. Undo again to finish it.');
   if (record.stage === 'saved' && (record.askedWith === asked.version || record.version === asked.version)) {
     if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} This is saved already.`);
     return finishSave(caller, view, record, true);
   }
-  if (busy) throw stop('bad-input', 'This is being saved right now. Give it a few seconds, then reload.');
   // Somebody who never got the reply about a failed save presses the same button again. Nothing changed for them.
   const retry = record.failed?.version === record.version && record.failed.askedWith === asked.version;
   if (!record.busy && !retry) checkVersion();
