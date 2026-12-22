@@ -53,7 +53,7 @@ describe('comments on tasks', () => {
       'Everyone said yes, so Still On has updated this task. 15 January 2027 is still on.\nStart date: 7 January 2027 → 11 January 2027\nBen said yes to this change. You can see the whole plan in Still On.',
       'Still On has undone the change it saved here, so this task is back to how it was.\nStart date: 11 January 2027 → 7 January 2027',
     ]);
-    expect(read(l, 'KET-1')[0]).toBe('Everyone said yes, so Still On has updated this task. 15 January 2027 is still on.\nDue date: 6 January 2027 → 8 January 2027\nIt moved because another part of the plan changed. You can see the whole plan in Still On.');
+    expect(read(l, 'KET-1')[0]).toBe('Everyone said yes, so Still On has updated this task. 15 January 2027 is still on.\nDue date: 6 January 2027 → 8 January 2027\nIts new dates count with the delay. You can see the whole plan in Still On.');
     l.jira.get('KET-1').due = '2027-01-08';
     await onIssueChange(l.world('app'), { issue: { key: 'KET-1', fields: { project: { key: 'KET' } } }, changelog: { items: [{ field: 'duedate' }] } });
     expect(read(l, 'KET-1').at(-1)).toBe('Still On noticed that this task is 2 working days late. Its end date in Jira moved from 6 January 2027 to 8 January 2027. That puts 15 January 2027 at risk.\nOpen Still On to see whether you can still make it, and how.');

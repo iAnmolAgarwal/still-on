@@ -556,7 +556,7 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
       await comment(caller, task, `saved:${record.id}`, doc(
         [say(`Everyone said yes, so Still On has updated this task. ${longDay(plan.goal.date)} is still on.`)],
         record.edits.filter((e) => e.task === task).map((e) => editText(e, names, true)),
-        [say(`${who.length ? `${list(who)} said yes to this change.` : 'It moved because another part of the plan changed.'} You can see the whole plan in Still On.`)],
+        [say(`${who.length ? `${list(who)} said yes to this change.` : task === record.slip.task ? 'Its new dates count with the delay.' : 'It moved because another part of the plan changed.'} You can see the whole plan in Still On.`)],
       )).then(() => told.push(task), () => undefined);
     });
     const page = await writing;
