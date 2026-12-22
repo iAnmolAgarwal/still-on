@@ -2,7 +2,7 @@
  * The calls between the screens and the Forge functions. One name, one request, one reply.
  * The local preview answers the same calls from memory, so the screens never know the difference.
  */
-import type { Answer, Change, Day, Option, PersonId, Plan, Repair, RepairResult, Slip, TaskId } from './types';
+import type { Answer, Change, Day, Option, Person, PersonId, Plan, Repair, RepairResult, Slip, TaskId } from './types';
 
 /** A rescue moves only forward: asking -> agreed -> saved -> (undone). It can be dropped until it is saved. */
 export type RescueStage = 'choosing' | 'asking' | 'agreed' | 'saved' | 'undone' | 'dropped';
@@ -52,6 +52,11 @@ export type Problem =
 /** Work in another project that a repair would push back. Shown before anybody is asked. */
 export interface Displaced { repair: string; task: TaskId; title: string; project: string; owner: PersonId | null; from: { start: Day; end: Day }; to: { start: Day; end: Day } }
 
+/**
+ * Whoever `startedBy` of the rescue in this reply is: they reported the delay and asked. They may own no task, so
+ * `plan.people` may not have them. Missing without a rescue, and when Jira doesn't give the name.
+ */
+export interface MaybeAsker { asker?: Person }
 /** Set when part of the plan is somewhere this person can't see. A sentence to show as it is. */
 export interface MaybeIncomplete { incomplete?: string }
 export type Reply<T> = { ok: true; data: T } | { ok: false; problem: Problem };
@@ -63,7 +68,7 @@ export interface Api {
   createPlan: { ask: { title: string; date: Day; jql?: string; goalTask?: TaskId }; reply: Plan };
   readPlan: { ask: { plan: string }; reply: { plan: Plan; options: Option[]; rescue: Rescue | null; noticed: Slip[];
     /** What had to be assumed because Jira doesn't say, for example a task with only one date. */
-    notes?: { task: TaskId; text: string }[] } & MaybeIncomplete };
+    notes?: { task: TaskId; text: string }[] } & MaybeAsker & MaybeIncomplete };
   /** Pure calculation on current Jira data. Saves nothing, so it can run while a slider moves. */
   tryslip: { ask: { plan: string; slip: Slip }; reply: { result: RepairResult; options: Option[]; displaced?: Displaced[] } & MaybeIncomplete };
   startRescue: { ask: { plan: string; slip: Slip; repair: string }; reply: { rescue: Rescue; result: RepairResult } };
@@ -77,7 +82,7 @@ export interface Api {
   remind: { ask: { rescue: string; version: number }; reply: Rescue };
   drop: { ask: { rescue: string; version: number }; reply: Rescue };
   /** What a task's owner sees in the task panel. */
-  readTask: { ask: { task: TaskId }; reply: { plan: Plan | null; recorded: Option[]; suggested: Option[]; question: { rescue: Rescue; option: Option; repair: Repair } | null } & MaybeIncomplete };
+  readTask: { ask: { task: TaskId }; reply: { plan: Plan | null; recorded: Option[]; suggested: Option[]; question: { rescue: Rescue; option: Option; repair: Repair } | null } & MaybeAsker & MaybeIncomplete };
   recordOption: { ask: { task: TaskId; change: Change; hurt: Option['hurt']; loses: string; money?: number; how?: string }; reply: Option };
   forgetOption: { ask: { task: TaskId; option: string }; reply: { done: true } };
   /** Makes a part of the sample and says how far it is. Call it again until `made` equals `total`. */

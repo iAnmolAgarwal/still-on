@@ -1,5 +1,5 @@
 /** Every call in core/api.ts, behind one door. The page, the task panel, Rovo and MCP all come through `handle`. */
-import type { Api, Call, Conflict, JiraEdit, Problem, Reply } from '../core/api';
+import type { Api, Call, Conflict, JiraEdit, MaybeAsker, Problem, Reply } from '../core/api';
 import type { Option, Plan, RepairResult, Slip, TaskId } from '../core/types';
 import { readHistory, roomElsewhere } from './evidence';
 import { PlanError, suggestions, solve } from './engine';
@@ -155,11 +155,11 @@ const readPlan: Handler<'readPlan'> = async (caller, asked) => {
   const { plan, notes } = planAndNotes(view);
   const slips = notice(view);
   const rescue = view.rescue && !['undone', 'dropped'].includes(view.rescue.stage) ? view.rescue : null;
-  const options = await optionsFor(caller, view, plan, slips);
+  const [options, asker] = await Promise.all([optionsFor(caller, view, plan, slips), askerIn(caller, plan, rescue)]);
   const show = hider(view, mergeOptions(rescue ? everyOption(rescue) : [], options));
   return {
     plan: show.plan(plan), options: show.options(options), ...(notes.length ? { notes: notes.map(({ task, text }) => ({ task, text })) } : {}), rescue: rescue && show.rescue(rescue),
-    noticed: slips.filter((s) => view.visible.has(s.task)), ...incompleteNote(view),
+    noticed: slips.filter((s) => view.visible.has(s.task)), ...asker, ...incompleteNote(view),
   };
 };
 
@@ -280,6 +280,11 @@ async function askerOf(caller: Caller, plan: Plan, { startedBy }: RescueRecord):
   if (known && known !== 'Someone') return clean(known, 60);
   const user = await (startedBy === caller.person ? ask(caller, 'user', 'GET', path`/rest/api/3/myself`) : ask(caller, 'app', 'GET', path`/rest/api/3/user?accountId=${startedBy}`)).catch(() => null);
   return clean(user?.displayName, 60) || null;
+}
+/** The same for the page. Everybody who gets this rescue also gets the id, and the comment on the task has the name. */
+async function askerIn(caller: Caller, plan: Plan, rescue: RescueRecord | null): Promise<MaybeAsker> {
+  const name = rescue && (await askerOf(caller, plan, rescue));
+  return name ? { asker: { id: rescue.startedBy, name } } : {};
 }
 
 const HOUR = 3_600_000;
@@ -665,9 +670,9 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
     const show = hider(view, asking ? everyOption(asking) : []);
     const option = questionOn(asking, seen.key, caller.person);
     if (!view.inside && !option?.ask.includes(caller.person)) continue;
-    const all = view.inside ? await optionsFor(caller, view, plan, notice(view)) : [];
+    const [all, asker] = await Promise.all([view.inside ? optionsFor(caller, view, plan, notice(view)) : [], askerIn(caller, plan, option ? asking : null)]);
     const suggested = hider(view, all).options(all).filter((o) => o.source === 'evidence' && o.change.task === seen.key);
-    return { plan: show.plan(plan), recorded, suggested, question: asking && option ? { rescue: show.rescue(asking), option: show.question(option), repair: show.repair(asking.chosen!) } : null, ...incompleteNote(view) };
+    return { plan: show.plan(plan), recorded, suggested, question: asking && option ? { rescue: show.rescue(asking), option: show.question(option), repair: show.repair(asking.chosen!) } : null, ...asker, ...incompleteNote(view) };
   }
   return nothing;
 };

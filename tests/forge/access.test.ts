@@ -181,6 +181,7 @@ describe('people outside the project', () => {
     expect(rescue.chosen!.toAsk).toContain('olga');
     const task = await ok('readTask', l.as('olga', 'OPS'), { task: 'OPS-1' });
     expect(task.question!.option.id).toBe(quick.id);
+    expect(task.asker).toEqual({ id: 'boss', name: 'Bo' });
     expect(JSON.stringify(task)).not.toMatch(/KET|brochures|Autumn/i);
     const { rescue: next } = await say(l, task.question!.rescue, 'olga', quick.id, { verdict: 'yes' }, l.as('olga', 'OPS'));
     expect(JSON.stringify(next)).not.toMatch(/KET|brochures|Autumn/i);
