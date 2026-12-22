@@ -548,6 +548,26 @@ it('puts back a few tasks at a time, so a busy Jira is not asked everything at o
   expect(most).toBeLessThanOrEqual(4);
 });
 
+it('says on the task and in the history what an undo left alone', async () => {
+  const { l, asked } = await agreedOnMore();
+  const { rescue: saved, edits } = await ok('save', l.as('boss'), asked);
+  // Two dates of KET-2 moved. Ben has set one of them herself since, and somebody moved the only change of KET-1.
+  expect(edits.filter((e) => e.task === 'KET-2').map((e) => e.field).sort()).toEqual(['end', 'start']);
+  l.jira.get('KET-2').due = '2027-01-20';
+  l.jira.get('KET-1').due = '2027-01-11';
+  const { rescue: undone, conflicts } = await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
+  expect(conflicts.map((c) => `${c.task} ${c.field}`).sort()).toEqual(['KET-1 end', 'KET-2 end']);
+  const last = (key: string) => l.jira.comments(key).at(-1)!;
+  expect(last('KET-2')).toContain('Still On has undone the change it saved here, except for the due date, because somebody has changed that since.');
+  expect(last('KET-2')).toContain('Start date: ');
+  expect(last('KET-2')).not.toContain('Due date: ');
+  expect(last('KET-1')).toContain('Still On has undone the plan, but left this task as it is, because somebody has changed the due date since.');
+  for (const key of ['KET-1', 'KET-2']) expect(last(key)).not.toContain('back to how it was');
+  // Where nothing was left alone, it says so.
+  expect(last('KET-3')).toContain('so this task is back to how it was');
+  expect(undone.log.at(-1)!.text).toBe('Undid the save, except where somebody has changed something since: KET-1 (due date), KET-2 (due date).');
+});
+
 it('undoes a save although the same save is asked for once more in the middle', async () => {
   const { l, asked, start } = await agreed();
   const { rescue: saved } = await ok('save', l.as('boss'), asked);

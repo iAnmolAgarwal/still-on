@@ -17,7 +17,7 @@ import {
 import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
 import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
-import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, questionText, waitsFor, say } from './words';
+import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, partsText, questionText, waitsFor, say } from './words';
 import { checkPermissions, conflictText, putBack, undoAll, writeAll } from './write';
 
 type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Api[C]['reply']>;
@@ -604,14 +604,19 @@ const undo: Handler<'undo'> = async (caller, asked) => {
   await agreeDates(caller, view, Object.fromEntries(Object.entries(before).filter(([k]) => !kept.includes(k) && same(view.record.agreed[k], after[k]))));
   const undone = await advance(caller, view, {
     ...rest, stage: 'undone',
-    log: [...mine.log, { at, who: caller.person, tasks: kept, text: conflicts.length ? `Undid the save. Left alone, because somebody changed it since: ${conflicts.map((c) => `${c.task} (${c.field})`).join(', ')}.` : 'Undid the save. Jira is as it was before.' }],
+    log: [...mine.log, { at, who: caller.person, tasks: kept, text: conflicts.length ? `Undid the save, except where somebody has changed something since: ${[...new Set(kept)].sort().map((k) => `${k} (${partsText(conflicts.filter((c) => c.task === k).map((c) => c.field)).replace(/\bthe |\bits /g, '')})`).join(', ')}.` : 'Undid the save. Jira is as it was before.' }],
   }, true);
   const back = record.edits.filter((e) => !conflicts.some((c) => c.task === e.task && c.field === e.field));
-  const tasks = [...new Set(back.map((e) => e.task))];
+  const tasks = [...new Set(record.edits.map((e) => e.task))];
   const quiet = await mayNotComment(caller, tasks.map((k) => view.tasks.get(k))).catch(() => tasks);
-  await few(tasks.filter((k) => !quiet.includes(k)), (task) => comment(caller, task, `undone:${record.id}`, doc(
-    [say('Still On has undone the change it saved here, so this task is back to how it was.')], back.filter((e) => e.task === task).map((e) => editText(flip(e), names, true)),
-  )).catch(() => undefined));
+  await few(tasks.filter((k) => !quiet.includes(k)), (task) => {
+    const left = conflicts.filter((c) => c.task === task).map((c) => c.field);
+    const undone = back.filter((e) => e.task === task).map((e) => editText(flip(e), names, true));
+    const text = !left.length ? 'Still On has undone the change it saved here, so this task is back to how it was.'
+      : undone.length ? `Still On has undone the change it saved here, except for ${partsText(left)}, because somebody has changed ${new Set(left).size > 1 ? 'those' : 'that'} since.`
+        : `Still On has undone the plan, but left this task as it is, because somebody has changed ${partsText(left)} since.`;
+    return comment(caller, task, `undone:${record.id}`, doc([say(text)], undone)).catch(() => undefined);
+  });
   return { rescue: hider(view, everyOption(undone)).rescue(undone), conflicts };
 };
 

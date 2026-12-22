@@ -84,6 +84,10 @@ export function editText(edit: TaskEdit, names: Names, alone = false): string {
   return `${FIELD[edit.field]}: ${say(edit.from)} → ${say(edit.to)}`;
 }
 
+const PART = { start: 'the start date', end: 'the due date', owner: 'the assignee', skip: 'whether it is skipped', link: 'its links' } as const;
+/** "the due date and the assignee" */
+export const partsText = (fields: TaskEdit['field'][]) => list([...new Set(fields)].map((f) => PART[f]));
+
 type Inline = { type: 'text'; text: string } | { type: 'mention'; attrs: { id: string; text: string } };
 export const say = (text: string): Inline => ({ type: 'text', text });
 export const mention = (id: PersonId, name: string): Inline => (id.startsWith('demo:') ? say(name) : { type: 'mention', attrs: { id, text: `@${name}` } });
