@@ -70,7 +70,8 @@ export function hider(view: View, options: Option[]) {
         nearMisses: result.proof.nearMisses.filter((m) => m.options.every((o) => seesOption(o))).map((m) => ({ ...m, detail: m.because === 'hurts-other-goal' ? 'It would hurt other work.' : m.because === 'double-booked' ? 'Somebody would have two things at once.' : 'It would still be late.' })),
       };
       if (proof.contradictions) proof.contradictions = proof.contradictions.filter((c) => c.options.every((o) => seesOption(o)));
-      const without = { ...result.without, schedule: schedule(result.without.schedule) };
+      // A goal's id can hold the key of a hidden task.
+      const without = { ...result.without, ...lateGoals(result.without as { alsoLate?: LateGoal[] }), schedule: schedule(result.without.schedule) };
       if (result.kind === 'plans') return { ...result, without, proof, repairs: result.repairs.map(repair), ...(result.worthAsking ? { worthAsking: result.worthAsking.filter((w) => sees(w.task)) } : {}) };
       return { ...result, without, proof, best: result.best && repair(result.best), wouldHelp: result.wouldHelp.filter((w) => sees(w.task)) };
     },
