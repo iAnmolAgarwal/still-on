@@ -11,7 +11,7 @@ import { once, path, type Caller } from './ports';
 import { same } from './same';
 import { addSample, removeSample } from './sample';
 import {
-  addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
+  isOpen, addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
   valueNow, writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
 import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
@@ -181,7 +181,6 @@ const tryslip: Handler<'tryslip'> = async (caller, asked) => {
 };
 
 /** People can still answer it, or it can be saved. */
-const isOpen = (r: RescueRecord) => ['choosing', 'asking', 'agreed'].includes(r.stage);
 
 const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   const view = await openPlanInside(caller, asked.plan);

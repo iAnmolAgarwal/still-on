@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launch, ok, problem, seed } from './launch';
+import { allAgree, asking, launch, ok, problem, seed } from './launch';
 import { START } from './fake';
 
 describe('reading a plan from Jira', () => {
@@ -197,6 +197,65 @@ describe('what a person may not see', () => {
     const why = await problem('readPlan', l.as('dan'), { plan: l.plan });
     expect(why.text).toContain('circle');
     expect(why.text).not.toMatch(/SEC|KET/);
+  });
+});
+
+describe('work that was finished long ago', () => {
+  const old = (l: { jira: { get(key: string): object } }, key: string) => Object.assign(l.jira.get(key), { status: 'done', resolved: '2026-10-01', forgotten: true });
+  const own = async (l: Awaited<ReturnType<typeof launch>>) => (await l.store.get<{ own: string[]; agreed: object }>(`plan:${l.plan}`))!;
+
+  it('leaves the plan, so the list does not grow for ever', async () => {
+    const l = await launch();
+    old(l, 'KET-5');
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).toEqual(['KET-1', 'KET-2', 'KET-3', 'KET-4']);
+    expect(Object.keys((await own(l)).agreed)).not.toContain('KET-5');
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).plan.tasks.map((t) => t.id)).not.toContain('KET-5');
+    // Somebody opens it again: Jira finds it, so it is back.
+    Object.assign(l.jira.get('KET-5'), { status: 'todo', resolved: null, forgotten: false });
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).plan.tasks.map((t) => t.id)).toContain('KET-5');
+  });
+
+  it('stays while something still waits for it, but only as what it waits for', async () => {
+    const l = await launch();
+    old(l, 'KET-1');
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).not.toContain('KET-1');
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).plan.tasks.find((t) => t.id === 'KET-1')).toMatchObject({ status: 'done' });
+  });
+
+  it('stays while people are being asked, and as long as the save can be undone', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    old(l, 'KET-5');
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).toContain('KET-5');
+    Object.assign(l.jira.get('KET-5'), { status: 'todo', resolved: null, forgotten: false });
+    const { rescue: saved } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    old(l, 'KET-5');
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).toContain('KET-5');
+    l.clock.now = Date.parse(saved.record!.undoUntil!) + 1000;
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).not.toContain('KET-5');
+  });
+
+  it('stays when it was finished lately, when this person just can not see it, and when it is the goal', async () => {
+    const l = await launch();
+    Object.assign(l.jira.get('KET-5'), { status: 'done', resolved: '2026-12-20', forgotten: true });
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).toContain('KET-5');
+    const mine = await ok('createPlan', l.as('boss'), { title: 'Mine', date: '2027-01-15', jql: 'labels = "x"', goalTask: 'KET-4' });
+    const listed = async () => (await l.store.get<{ own: string[] }>(`plan:${mine.id}`))!.own;
+    old(l, 'KET-4');
+    await ok('readPlan', l.as('boss'), { plan: mine.id });
+    expect(await listed()).toContain('KET-4');
+    // For Dan it could be hidden and still belong to the plan. Somebody who sees it can tell.
+    Object.assign(l.jira.get('KET-5'), { resolved: '2026-10-01', hiddenFrom: new Set(['dan']) });
+    await ok('readPlan', l.as('dan'), { plan: l.plan });
+    expect((await own(l)).own).toContain('KET-5');
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect((await own(l)).own).not.toContain('KET-5');
   });
 });
 

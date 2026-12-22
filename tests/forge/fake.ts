@@ -16,6 +16,8 @@ export interface Issue {
   history: { at: string; to: string }[]; indexed: boolean; subtasks: boolean;
   /** A security level: these people can open the project, but not this task. */
   hiddenFrom?: Set<string>;
+  /** Nobody has touched it in the last 60 days. */
+  forgotten?: boolean;
 }
 export interface Project { key: string; name: string; startField: boolean; dueField: boolean; labelsField: boolean; required: string[]; /** Real Jira's edit call ignores screens. With this it refuses fields that aren't on one. */ strictEdit: boolean; lead: string | null; hiddenFrom: Set<string>; cant: Map<string, Set<string>> }
 export interface Seed { summary?: string; status?: Status; assignee?: string | null; due?: string | null; start?: string | null; blockedBy?: string[]; components?: string[]; type?: string; resolved?: string; startedAt?: string; properties?: Record<string, any> }
@@ -113,7 +115,7 @@ export class FakeJira {
       const quoted = [...c.matchAll(/"([^"]*)"/g)].map((m) => m[1]!);
       if (/^project =/.test(c)) return i.project === quoted[0];
       if (/^project !=/.test(c)) return i.project !== quoted[0];
-      if (/^\(statusCategory != Done OR/.test(c)) return true;
+      if (/^\(statusCategory != Done OR/.test(c)) return i.status !== 'done' || !i.forgotten;
       if (/^statusCategory != Done/.test(c)) return i.status !== 'done';
       if (/^statusCategory = Done/.test(c)) return i.status === 'done';
       if (/^assignee in/.test(c)) return !!i.assignee && quoted.includes(i.assignee);

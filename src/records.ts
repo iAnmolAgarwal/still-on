@@ -160,6 +160,9 @@ export async function writeRescue(store: Store, record: RescueRecord, at: number
 export const underWay = (rescue: RescueRecord | null): TaskEdit[] =>
   (!rescue?.busy ? [] : rescue.busy.what === 'save' ? rescue.edits : rescue.edits.map(flip));
 
+/** People still have to answer or save. */
+export const isOpen = (r: RescueRecord): boolean => ['choosing', 'asking', 'agreed'].includes(r.stage);
+
 /** The plan's last rescue, whatever became of it. */
 export async function readCurrent(store: Store, plan: string): Promise<RescueRecord | null> {
   const id = await readActive(store, plan);

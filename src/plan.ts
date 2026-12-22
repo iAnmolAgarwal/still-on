@@ -2,7 +2,7 @@ import type { Change, Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } fr
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import { once, type Caller } from './ports';
-import { addTo, plansWatching, isId, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
+import { addTo, plansWatching, isId, isOpen, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
 import { same } from './same';
 import { JiraRefused, stop } from './trouble';
 
@@ -116,7 +116,9 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   // Work of the same people, and whatever this plan waits for in other projects, whoever does it.
   const waitedFor = new Set([...tasks.values()].flatMap((t) => t.blockers.map((b) => b.key)));
   const outside = [...tasks.values()].filter((t) => !own.has(t.key) && t.status !== 'done' && (elsewhere.has(t.key) || waitedFor.has(t.key))).map((t) => t.key);
-  await remember(caller, view, [...own].filter((k) => tasks.has(k)), outside, owed);
+  // Without this a plan would keep, and read, everything its search ever found.
+  const over = new Set(found.tasks.length && !inUse(rescue, caller.world.now()) ? longDone(view, new Set(found.tasks.map((t) => t.key))) : []);
+  await remember(caller, view, [...own].filter((k) => tasks.has(k) && !over.has(k)), outside, owed);
   return view;
 }
 
@@ -138,7 +140,15 @@ function asIfPutBack(tasks: Map<TaskId, Seen>, owed: TaskEdit[]): TaskEdit[] {
   return still;
 }
 
-/** Keeps the record in step with Jira: new tasks join, finished work elsewhere leaves, earlier dates become the agreed ones. */
+/** People are being asked about these tasks, or an undo still needs them. */
+const inUse = (r: RescueRecord | null, now: Date) => !!r && (isOpen(r) || !!r.busy || (r.stage === 'saved' && now.toISOString() <= (r.record?.undoUntil ?? '')));
+/** Finished more than 60 days ago and no longer found, although this person would see it. */
+function longDone({ record, tasks, visible, today }: View, found: Set<TaskId>): TaskId[] {
+  const limit = new Date(Date.parse(today) - 60 * 86_400_000).toISOString().slice(0, 10);
+  return record.own.filter((k) => { const t = tasks.get(k); return t?.status === 'done' && !!t.resolved && t.resolved < limit && !found.has(k) && visible.has(k) && k !== record.goalTask; });
+}
+
+/** Keeps the record in step with Jira: new tasks join, finished work leaves, earlier dates become the agreed ones. */
 async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: TaskId[], owed: TaskEdit[]) {
   const { record } = view;
   const agreed: PlanRecord['agreed'] = {};
