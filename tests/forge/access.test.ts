@@ -177,11 +177,44 @@ describe('people outside the project', () => {
     await say(l, again.rescue!, 'olga', quick.id, { verdict: 'no', reason: 'No van' }, l.as('olga', 'OPS'));
   });
 
+  it('get nothing and can do nothing when they were not asked', async () => {
+    const { l, quick } = await outside();
+    await ok('forgetOption', l.as('olga', 'OPS'), { task: 'OPS-1', option: quick.id });
+    const slow = await ok('recordOption', l.as('boss'), { task: 'OPS-1', change: { kind: 'later', task: 'OPS-1', days: 1 }, hurt: 5, loses: '' });
+    const { result } = await ok('tryslip', l.as('boss'), { plan: l.plan, slip: { task: 'KET-3', days: 1 } });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    const { rescue } = await ok('startRescue', l.as('boss'), { plan: l.plan, slip: { task: 'KET-3', days: 1 }, repair: result.repairs[0]!.id });
+    expect(rescue.options.some((o) => o.id === slow.id)).toBe(true);
+    expect(rescue.chosen!.toAsk).not.toContain('olga');
+    for (const version of [rescue.version, 99]) expect(await problem('answer', l.as('olga', 'OPS'), { rescue: rescue.id, version, answer: { option: slow.id, person: 'olga', verdict: 'no', reason: 'x', at: '' } })).toMatchObject({ code: 'not-found' });
+    expect((await now(l)).version).toBe(rescue.version);
+    expect((await ok('readTask', l.as('olga', 'OPS'), { task: 'OPS-1' })).question).toBeNull();
+  });
+
+  it('can not find out about hidden tasks by offering something with them', async () => {
+    const { l, quick } = await outside();
+    const rescue = await asking(l);
+    const offer = (change: object, onlyWith?: string[]) => problem('answer', l.as('olga', 'OPS'), { rescue: rescue.id, version: rescue.version, answer: { option: quick.id, person: 'olga', verdict: 'counter', at: '', offer: { change, hurt: 1, loses: '', ...(onlyWith ? { onlyWith } : {}) } } as never });
+    const absent = await offer({ kind: 'shorten', task: 'KET-77', days: 1 });
+    for (const change of [{ kind: 'shorten', task: 'KET-2', days: 1 }, { kind: 'overlap', task: 'KET-3', before: 'KET-2' }, { kind: 'handover', task: 'KET-2', to: 'ben' }]) expect(await offer(change)).toEqual(absent);
+    expect((await offer({ kind: 'handover', task: 'OPS-1', to: 'ben' })).text).not.toContain('Ben');
+    expect((await offer({ kind: 'shorten', task: 'OPS-1', days: 1 }, [l.options.print.id])).code).toBe('bad-input');
+  });
+
   it('get the same answer for a real plan and a made-up one, whatever is wrong with it', async () => {
     const { l } = await outside();
     const writes = l.store.bytesWritten;
     const absent = await problem('readPlan', l.as('rob', 'OPS'), { plan: 'nope' });
     expect(await problem('readPlan', l.as('rob', 'OPS'), { plan: l.plan })).toEqual(absent);
     expect(l.store.bytesWritten).toBe(writes);
+  });
+
+  it('do not get the address of the decision page', async () => {
+    const l = await launch(({ jira }) => { jira.spaces.push({ id: '56', key: 'KET' }); jira.task('KET-9', { summary: 'Secret supplier' }).hiddenFrom = new Set(['dan']); jira.get('KET-9').due = '2027-01-15'; });
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    const rescue = await allAgree(l, await asking(l));
+    await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect((await now(l)).record!.pageUrl).toBeTruthy();
+    expect((await now(l, 'dan')).record!.pageUrl).toBeUndefined();
   });
 });

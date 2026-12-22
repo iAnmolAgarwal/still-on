@@ -25,6 +25,9 @@ export const questionOn = (r: RescueRecord | null | undefined, task: TaskId): Op
   return everyOption(r).find((o) => o.change.task === task && open.has(o.id));
 };
 
+/** What people were really asked: the plan they are asked about, every question already put to them, and what they answered. */
+export const askedOptions = (r: RescueRecord): Option[] => everyOption(r).filter((o) => r.chosen?.options.includes(o.id) || r.asked.includes(o.id) || r.answers.some((a) => a.option === o.id));
+
 export const mergeOptions = (first: Option[], more: Option[]) => [...first, ...more.filter((m) => !first.some((f) => f.id === m.id))];
 
 /** Tasks whose dates, owner, status or links in Jira differ from what the rescue was calculated from, and tasks it didn't know. */

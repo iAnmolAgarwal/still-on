@@ -14,7 +14,7 @@ import {
   addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
   writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
-import { agreedHere, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
+import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
 import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
 import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, questionText, say } from './words';
@@ -311,7 +311,7 @@ async function openRescue(caller: Caller, id: unknown, version: unknown, door: '
   const record = await readRescue(caller.world.store, id);
   if (!record) throw stop('not-found', "Still On can't find that rescue.");
   const view = await openPlan(caller, record.plan, record);
-  const isAsked = everyOption(record).some((o) => o.ask.includes(caller.person));
+  const isAsked = askedOptions(record).some((o) => o.ask.includes(caller.person));
   if (!view.inside && !(door === 'question' && isAsked)) throw stop('not-found', "Still On can't find that rescue.");
   const show = hider(view, everyOption(record));
   const busy = record.busy && caller.world.now().getTime() - record.busy.at < DEAD_AFTER;
@@ -347,7 +347,10 @@ const answer: Handler<'answer'> = async (caller, asked) => {
       throw new Stop({ code: 'stale', text: `${view.visible.has(task) ? task : 'A task'} has a new owner in Jira, so the question goes to them now. Here is how it stands.`, latest: hider(view, everyOption(next)).rescue(next) });
     }
   }
-  const given = answerIn(asked.answer, every, plan, caller, plays(view));
+  // Somebody with a partial view may offer only what they can see, or the refusal would tell them about the rest.
+  const show = hider(view, every);
+  const seen = new Set(show.options(every).map((o) => o.id));
+  const given = answerIn(asked.answer, askedOptions(current), every.filter((o) => seen.has(o.id)), show.plan(plan), caller, plays(view));
   if (given.verdict === 'counter' && !canOverlap(view, given.offer.change)) throw stop('bad-input', THROUGH_SKIPPED);
   const at = given.at;
   const before = record.answers.find((a) => a.option === given.option && a.person === given.person);
@@ -370,8 +373,8 @@ const answer: Handler<'answer'> = async (caller, asked) => {
   };
   const { record: next, result } = inWords(view, () => recalculate(answered, view, plan, at));
   const written = repeated && current === record ? record : await askPeople(caller, plan, await advance(caller, view, next));
-  const show = hider(view, everyOption(written));
-  return { rescue: show.rescue(written), result: show.result(result), ...incompleteNote(view) };
+  const after = hider(view, everyOption(written));
+  return { rescue: after.rescue(written), result: after.result(result), ...incompleteNote(view) };
 };
 
 /** What saving would write, and what moved in Jira since people agreed. */

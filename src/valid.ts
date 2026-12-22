@@ -66,9 +66,10 @@ export function optionIn(value: unknown, plan: Plan, writer: string): Omit<Optio
 
 /**
  * Who may answer: the person who is asked, signed in themselves. In the sample, whoever may edit the project
- * can play the made-up people, and only those.
+ * can play the made-up people, and only those. `options` are the ones people were asked about, `conditions` and
+ * `plan` what this person can see.
  */
-export function answerIn(value: unknown, options: Option[], plan: Plan, caller: Caller, plays: boolean): Answer {
+export function answerIn(value: unknown, options: Option[], conditions: Option[], plan: Plan, caller: Caller, plays: boolean): Answer {
   if (!isObject(value)) throw bad('Say yes, no, or what you can offer instead.');
   const option = options.find((o) => o.id === value.option);
   if (!option) throw bad('That question is no longer being asked. Reload to see the current one.');
@@ -81,7 +82,7 @@ export function answerIn(value: unknown, options: Option[], plan: Plan, caller: 
   if (value.verdict !== 'counter') throw bad('Say yes, no, or what you can offer instead.');
   const offer = isObject(value.offer) ? value.offer : {};
   const onlyWith = Array.isArray(offer.onlyWith) ? offer.onlyWith.map(String) : [];
-  if (onlyWith.some((id) => !options.some((o) => o.id === id) || id === option.id)) throw bad('The condition has to be one of the other changes in this rescue.');
+  if (onlyWith.some((id) => !conditions.some((o) => o.id === id) || id === option.id)) throw bad('The condition has to be one of the other changes in this rescue.');
   const wanted = optionIn(offer, plan, person);
   return {
     ...base, verdict: 'counter', ...(value.reason ? { reason: clean(value.reason) } : {}),

@@ -70,7 +70,8 @@ export function hider(view: View, options: Option[]) {
       const { id, plan, stage, version, startedBy, record } = r;
       return {
         id, plan, stage, version, startedBy,
-        ...(record ? { record } : {}),
+        // The page is about the whole plan.
+        ...(record ? { record: view.incomplete || !view.inside ? { ...(record.undoUntil ? { undoUntil: record.undoUntil } : {}) } : record } : {}),
         slip: slipShown ? r.slip : { task: '', days: r.slip.days },
         options: r.options.filter((o) => seesOption(o.id)).map(option),
         answers: r.answers.filter((a) => seesOption(a.option) && (a.verdict !== 'counter' || seesOption(a.offer.id))).map((a) => (a.verdict === 'counter' ? { ...a, offer: option(a.offer) } : a)),
