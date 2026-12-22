@@ -25,6 +25,11 @@ const WIRING = [
     put: "useEffect(() => { if (rescue?.stage === 'agreed' || (rescue?.stage === 'saved' && !edits.length)) void world.call('preview', { rescue: rescue.id }).then((r) => { if (r.ok) setEdits(r.data.edits); else setNote(r.problem.text); }); }, [rescue]);",
   },
   { file: 'dash/Demo.tsx', why: 'In Jira no hour passes.', find: ' More than an hour passes after each answer.</p>', put: '</p>', done: 'you can answer for them.</p>' },
+  {
+    file: 'dash/TaskPanel.tsx', why: 'Whoever can’t see the other task in their question is missing from toAsk, and still has to be able to answer.',
+    find: 'const waiting = q ? q.option.ask.filter((p) => q.repair.toAsk.includes(p)) : [],',
+    put: 'const open = q ? q.option.ask.filter((p) => q.repair.toAsk.includes(p)) : [], waiting = open.length ? open : q?.option.ask.includes(me) ? [me] : [],',
+  },
   // Every late task counts, not only the one on screen. The app's own calculation counts them all, and Jira often has several.
   { file: 'dash/Dashboard.tsx', find: 'const [{ plan, incomplete }, setRead] = useState(open),', put: 'const [{ plan, incomplete, noticed }, setRead] = useState(open),' },
   { file: 'dash/Dashboard.tsx', find: 'solve({ plan, slips: [rescue.slip],', put: 'solve({ plan, slips: withOthers(rescue.slip, noticed),' },

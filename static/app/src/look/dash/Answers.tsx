@@ -14,9 +14,9 @@ export function Answers({ noticed, plan, rescue, rows, options, names }: { notic
   // A yes that hung on this no is gone with it.
   const hung = (id: string) => rescue.answers.find((x) => x.verdict === 'counter' && x.offer.onlyWith?.includes(id))?.person;
   return (
-    <Card icon="people" title="Who was asked, and what each answer is worth" detail={rescue.chosen?.styles.includes('cheapest') && without.size ? 'The next plan is the one that hurts least.' : `${inside} people`} className="answers">
+    <Card icon="people" title="Who you asked, and what each answer gives you" detail={rescue.chosen?.styles.includes('cheapest') && without.size ? 'After a no, you get the plan that hurts least.' : `${inside} people`} className="answers">
       <table>
-        <thead><tr><th scope="col">Person</th><th scope="col">What you asked</th><th scope="col">Answer</th><th scope="col">Worth</th><th scope="col">If the answer is no</th></tr></thead>
+        <thead><tr><th scope="col">Person</th><th scope="col">What you asked</th><th scope="col">Answer</th><th scope="col">Wins back</th><th scope="col">If the answer is no</th></tr></thead>
         <tbody>{rows.map((r, i) => (
           <tr key={keyOf(r)} className={`${r.under ? 'under' : ''} ${rows[i + 1]?.under ? 'over' : ''}`}>
             <th scope="row"><span className="person"><Avatar name={names.person(r.person)} status={r.status} />{names.person(r.person)}</span></th>

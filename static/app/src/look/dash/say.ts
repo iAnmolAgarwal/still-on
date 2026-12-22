@@ -1,4 +1,8 @@
-/** The dashboard's sentences. A message is always a whole sentence; only tiles, columns, badges and buttons use short labels. */
+/**
+ * The dashboard's sentences. The dashboard talks to the reader: "you" for their goal, task and decision, never "we" or "I", because the app has no
+ * mind and doesn't pretend to. What Still On did is said by name. Numbers are digits. The headline says where you stand, the next step what to do.
+ * A message is always a whole sentence; only tiles, columns and badges use short labels. Nothing may claim more than was checked.
+ */
 import { workingDaysBetween, type JiraEdit, type Option, type Plan, type Repair, type RepairStyle, type Rescue } from '../core';
 import { capital, clause, count, inTitles, list, price, request, shortDay, parts, type Names } from '../words';
 import { openRows, type Ask, type Facts, type Idea, type IfNo, type Row, type Status } from './model';
@@ -7,9 +11,13 @@ export const curly = (s: string) => s.replace(/(\w)'(\w)/g, '$1’$2');
 export const capitalise = capital;
 export const lower = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 export const dayMonth = (d: string) => `${parts(d).date} ${parts(d).month}`;
-export const workingDays = (n: number) => `${count(n)} working ${n === 1 ? 'day' : 'days'}`;
+export const workingDays = (n: number) => `${n} working ${n === 1 ? 'day' : 'days'}`;
+export const daysOf = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
+/** The shared texts write small numbers as words. Here they are digits, except inside a title. */
+export const digits = (s: string) => s.split(/(“[^”]*”)/).map((part, i) => (i % 2 ? part : part.replace(/\b([a-z]+)(?= (?:working )?days?\b)/gi, (w) => DIGIT.get(w.toLowerCase()) ?? w))).join('');
+const DIGIT = new Map(Array.from({ length: 12 }, (_, i) => [count(i + 1), String(i + 1)]));
 export const bare = (task: string) => curly(task.replace(/^“|”$/g, ''));
-export const requestOf = (o: Option, names: Names, repair: Repair | null) => curly(request(o, names, repair?.schedule));
+export const requestOf = (o: Option, names: Names, repair: Repair | null) => curly(o.how?.trim() ? request(o, names, repair?.schedule) : digits(request(o, names, repair?.schedule)));
 export const everyone = (ids: string[], names: Names) => list([...new Set(ids)].map((p) => names.person(p)));
 
 /** What the date is called: the task it hangs on, or the plan's own name when there are several. */
@@ -18,50 +26,53 @@ export const goalName = (plan: Plan) => curly((plan.goal.needs.length === 1 && p
 export interface Moment { ideas: Idea[]; earliestShort: number; /** Who the plan on screen hangs on, right after their offer was written down. */ offer: string | null; no: string | null }
 export function headline(plan: Plan, facts: Facts, late: string, rescue: Rescue | null, possible: boolean, { ideas, earliestShort, offer, no }: Moment): string {
   const date = dayMonth(plan.goal.date);
-  if (rescue?.stage === 'saved') return `${date} holds, and the new dates are in Jira.`;
-  if (rescue?.stage === 'agreed') return 'Everyone has agreed, but Jira doesn’t have the new dates yet.';
-  if (facts.now.daysLate === 0) return facts.without.daysLate === 0 ? `${date} still holds, even with this delay.` : `${date} holds with these changes.`;
-  if (!rescue && !possible && ideas.length) return `${date} ${earliestShort < facts.without.daysLate ? 'still slips' : 'slips'} by ${workingDays(earliestShort)}. One ${earliestShort < facts.without.daysLate ? 'more ' : ''}yes could save it.`;
-  if (rescue && !possible && ideas.length && no) return `${no} said no. Another yes could still keep ${date}.`;
-  if (!possible) return `${date} can’t be kept with the changes people have offered.`;
-  if (!rescue && offer) return `${date} can hold again, if ${offer} says yes.`;
-  if (no) return `${no} said no, but a new plan can still keep ${date}.`;
-  if (!rescue) return `${date} no longer holds, because ${late} is late.`;
+  if (rescue?.stage === 'saved') return `You’re still on for ${date}, and Jira has the new dates.`;
+  if (rescue?.stage === 'agreed') return `Everyone said yes. You’re still on for ${date}.`;
+  if (facts.now.daysLate === 0) return facts.without.daysLate === 0 ? `You still make ${date}, even with this delay.` : `You make ${date} with these changes.`;
+  if (!rescue && !possible && ideas.length) { const more = earliestShort < facts.without.daysLate; return `You’re ${more ? 'still ' : ''}${workingDays(earliestShort)} short of ${date}. One ${more ? 'more ' : ''}yes could win ${earliestShort === 1 ? 'it' : 'them'} back.`; }
+  if (rescue && !possible && ideas.length && no) return `${no} said no, but another yes could still save ${date}.`;
+  if (!possible) return `You can’t make ${date} with what people have offered so far.`;
+  if (!rescue && offer) return `You can still make ${date}, if ${offer} says yes.`;
+  if (no) return `${no} said no, but you can still make ${date}.`;
+  if (!rescue) return `${capital(late)} is late, but you can still make ${date}.`;
   const left = facts.now.daysLate;
-  return `${date} doesn’t hold yet. ${capital(workingDays(left))} ${left === 1 ? 'is' : 'are'} still missing.`;
+  return facts.won > 0 ? `You still need ${left} more ${left === 1 ? 'day' : 'days'} to make ${date}.` : `You need to win back ${daysOf(left)} to make ${date}.`;
 }
-export const dateNote = (n: number, stage?: string) => (n ? `This is ${workingDays(n)} late.` : stage === 'agreed' ? 'It counts once you save.' : 'This is the date you promised.');
+/** "Working days" is said once, where the number first appears: in the headline, or else here. */
+export const dateNote = (n: number, said: string) => (n ? `That’s ${/working day/.test(said) ? daysOf(n) : workingDays(n)} late.` : 'That’s the date you promised.');
+/** What the reader does on the date. Most plans end in a launch, and any other plan is finished. */
+export const launches = (plan: Plan) => (/launch/i.test(goalName(plan)) ? 'launch' : 'finish');
 
 export function wonNote(facts: Facts, rows: Row[], names: Names): string {
   const on = rows.filter((r) => r.under && r.status === 'waiting').map((r) => r.person);
-  if (facts.conditional && on.length) return `${capital(count(facts.conditional))} more ${facts.conditional === 1 ? 'needs' : 'need'} ${everyone(on, names)}.`;
-  return facts.won === facts.without.daysLate ? '' : facts.won ? `${capital(count(facts.open))} ${facts.open === 1 ? 'is' : 'are'} still open.` : 'No day is certain yet.';
+  if (facts.conditional && on.length) return `${facts.conditional} more ${facts.conditional === 1 ? 'depends' : 'depend'} on ${everyone(on, names)}.`;
+  return facts.won === facts.without.daysLate ? '' : facts.won ? `You still need ${facts.open} more.` : 'You have none for certain yet.';
 }
 export function answersNote(rows: Row[], nos: string[] = []): string {
   const said = rows.filter((r) => r.status !== 'waiting'), on = said.filter((r) => r.status === 'if').length;
-  if (nos.length) return nos.length === 1 ? `${nos[0]}’s no changed the plan.` : `${capital(count(nos.length))} people said no.`;
+  if (nos.length) return nos.length === 1 ? `${nos[0]} said no.` : `${nos.length} people said no.`;
   if (!said.length) return 'Nobody has answered yet.';
-  return on ? `${capital(count(on))} yes ${on === 1 ? 'has' : 'have'} a condition.` : said.length === rows.length ? '' : 'Every answer is a yes.';
+  return on ? `${on} yes ${on === 1 ? 'has' : 'have'} a condition.` : said.length === rows.length ? '' : 'Everyone so far said yes.';
 }
 /** Which of the changes cost the money, so nobody reads the price of the plan as already agreed. */
 export function moneyNote(repair: Repair | null, options: Option[], names: Names): string {
   const paid = repair ? optionsOf(repair, options).filter((o) => o.money) : [];
-  if (!paid.length) return repair && unpriced(repair, options) ? 'Nobody has named a cost yet.' : 'It costs no money.';
-  return paid.length === 1 ? `It pays for ${everyone(paid[0].ask, names)}’s part.` : `It pays for ${count(paid.length)} of the changes.`;
+  if (!paid.length) return repair && unpriced(repair, options) ? 'Nobody has named a cost yet.' : 'You pay nothing extra.';
+  return paid.length === 1 ? `It pays for ${everyone(paid[0].ask, names)}’s part.` : `It pays for ${paid.length} changes.`;
 }
 
 export const STATUS: Record<Status, string> = { idle: 'Not asked yet', waiting: 'No answer yet', if: 'Yes, if…', yes: 'Agreed' };
 export const needsOf = (a: Ask, names: Names) => everyone(a.needs.filter((n) => n.status !== 'yes').flatMap((n) => n.people.filter((p) => !p.yes).map((p) => p.id)), names);
 export const statusWord = (s: Status, a: Ask | undefined, names: Names) => (s === 'if' && a ? `Yes, if ${needsOf(a, names)} agrees` : STATUS[s]);
 
-/** "The next plan costs €900 more and also needs Tomas." */
+/** "Your next plan costs €900 more and also needs Tomas." */
 export function ifNoText({ next, earliest }: IfNo, rescue: Rescue, options: Option[], names: Names): string {
-  if (!next) return earliest ? `No other plan makes the date. The earliest would be ${shortDay(earliest, names.today)}.` : 'The date would hold without it.';
+  if (!next) return earliest ? `You have no other plan yet. Your earliest date would be ${shortDay(earliest, names.today)}.` : 'You’d still make your date.';
   const now = rescue.chosen!, of = (r: Repair) => r.options.flatMap((id) => options.find((o) => o.id === id) ?? []);
   const more = next.money - now.money, had = new Set(of(now).flatMap((o) => o.ask)), extra = [...new Set(of(next).flatMap((o) => o.ask))].filter((p) => !had.has(p));
   const gone = of(next).filter((o) => o.hurt >= 4 && o.loses && !now.options.includes(o.id)).map((o) => curly(o.loses));
   const cost = more === 0 ? 'costs the same' : `costs ${price(Math.abs(more), names.currency)} ${more > 0 ? 'more' : 'less'}`;
-  return `The next plan ${cost}${gone.length ? `, but gives up ${list(gone)}` : extra.length ? ` and also needs ${everyone(extra, names)}` : ''}.`;
+  return `Your next plan ${cost}${gone.length ? `, but you give up ${list(gone)}` : extra.length ? ` and also needs ${everyone(extra, names)}` : ''}.`;
 }
 
 const NAME: Record<RepairStyle, string> = { cheapest: 'Smallest sacrifice', 'fewest-people': 'Fewest people', 'nothing-dropped': 'No task skipped' };
@@ -80,20 +91,20 @@ export function gives(r: Repair, options: Option[], names: Names): { what: strin
   const l = losses(r, options), lost = optionsOf(r, options).filter((o) => o.loses.trim()), w = lost.reduce<Option | null>((a, o) => (!a || o.hurt > a.hurt ? o : a), null);
   // Only the owners' own ratings are quoted, and only about what is given up.
   const who = w && [...new Set(lost.filter((o) => o.hurt === w.hurt).flatMap((o) => o.ask))];
-  if (!l.length && optionsOf(r, options).some(onBehalf)) return { what: 'Nothing is written down yet', size: `${everyone(optionsOf(r, options).flatMap((o) => o.ask), names)} can say it with the answer.`, big: false };
+  if (!l.length && optionsOf(r, options).some(onBehalf)) return { what: 'Nothing is written down yet', size: `${everyone(optionsOf(r, options).flatMap((o) => o.ask), names)} can tell you with the answer.`, big: false };
   // Only somebody's own rating is quoted as theirs.
-  return { what: l.length ? capital(list(l)) : 'Nothing but money', size: w && who ? (onBehalf(w) ? `It ${WOULD[w.hurt]}.` : `${everyone(who, names)} wrote that it ${WOULD[w.hurt]}.`) : 'Nobody loses anything.', big: (w?.hurt ?? 0) >= 4 };
+  return { what: l.length ? capital(list(l)) : 'Nothing but money', size: w && who ? (onBehalf(w) ? `It ${WOULD[w.hurt]}.` : `${everyone(who, names)} wrote that it ${WOULD[w.hurt]}.`) : 'You give up nothing else.', big: (w?.hurt ?? 0) >= 4 };
 }
 /** Whether every change in these plans was written down by the person who would make it. */
 export const allWritten = (repairs: Repair[], options: Option[]) => repairs.every((r) => optionsOf(r, options).every((o) => o.source === 'recorded'));
 /** One plain reason for the first plan: what the extra money keeps, compared with the cheapest plan. */
 export function whyFirst(repairs: Repair[], options: Option[], names: Names, made = false): [string, string] {
   const [first, ...others] = repairs, by = (n: number) => price(n, names.currency), not = (a: Repair, b: Repair) => losses(a, options).filter((x) => !losses(b, options).includes(x));
-  if (!others.length) return [made ? 'This is the first plan that keeps the date.' : 'No other plan would hurt less.', 'With more offers, you could compare.'];
+  if (!others.length) return [made ? 'This is the first plan that makes your date.' : 'No plan so far would hurt less.', 'With more offers, you could compare.'];
   const cheap = others.filter((r) => r.money < first.money).sort((a, b) => a.money - b.money)[0], w = cheap && worst(cheap, options), dear = others.filter((r) => r.money > first.money).sort((a, b) => a.money - b.money)[0];
-  const more = dear ? `The ${by(dear.money)} plan costs ${by(dear.money - first.money)} more${not(first, dear).length ? `, only to keep ${list(not(first, dear))}` : ''}.` : '';
-  if (cheap && w?.loses) return [`We suggest paying ${by(first.money - cheap.money)} more than for the ${by(cheap.money)} plan, to keep ${curly(w.loses)}.`, `${onBehalf(w) ? 'Losing it' : `${names.person(w.ask[0])} wrote that losing it`} ${WOULD[w.hurt]}. ${more}`];
-  return [`We suggest the ${by(first.money)} plan, because it gives up the least.`, more];
+  const more = dear ? `With the ${by(dear.money)} plan, you pay ${by(dear.money - first.money)} more${not(first, dear).length ? `, only to keep ${list(not(first, dear))}` : ''}.` : '';
+  if (cheap && w?.loses) return [`If you pay ${by(first.money - cheap.money)} more than for the ${by(cheap.money)} plan, you keep ${curly(w.loses)}.`, `${onBehalf(w) ? 'Losing it' : `${names.person(w.ask[0])} wrote that losing it`} ${WOULD[w.hurt]}. ${more}`];
+  return [`With the ${by(first.money)} plan, you give up the least.`, more];
 }
 
 export interface Event { at: string; kind: 'late' | 'asked' | Status | 'no' | 'calc' | 'saved'; text: string }
@@ -133,12 +144,11 @@ export function happened(rescue: Rescue, names: Names, known: string[]): Event[]
     }),
   ].map((x, i) => ({ ...x, i })).sort((a, b) => b.at.localeCompare(a.at) || b.i - a.i).map(({ i: _, ...x }) => x);
 }
-/** "Leo was asked at 09:12, and Mei at 11:20." A question from another day gets its date. */
+/** "You asked Leo at 09:12, and Still On asked Mei at 11:20." A question from another day gets its date. */
 export function sinceWhen(rescue: Rescue, ids: string[], names: Names): string {
   const at = askedAt(rescue, ids), when = (p: string) => { const a = at.get(p)!.at; return new Date(a).toDateString() === new Date().toDateString() ? `at ${clock(a)}` : `on ${dayMonth(a.slice(0, 10))}`; };
-  const groups = [...new Set(ids.filter((p) => at.has(p)).sort((a, b) => at.get(a)!.at.localeCompare(at.get(b)!.at)).map(when))].map((w) => ({ w, who: ids.filter((p) => at.has(p) && when(p) === w) }));
-  if (!groups.length) return '';
-  return `${groups.map(({ w, who }, i) => `${everyone(who, names)} ${i ? '' : who.length === 1 ? 'was asked ' : 'were asked '}${w}`).join(', and ')}.`;
+  const known = ids.filter((p) => at.has(p)).sort((a, b) => at.get(a)!.at.localeCompare(at.get(b)!.at)), key = (p: string) => `${at.get(p)!.first ? 'you' : 'Still On'} asked|${when(p)}`;
+  return known.length ? `${capital([...new Set(known.map(key))].map((k) => { const [who, w] = k.split('|'); return `${who} ${everyone(known.filter((p) => key(p) === k), names)} ${w}`; }).join(', and '))}.` : '';
 }
 
 /** One line per task that changes when the plan is saved. */
@@ -148,7 +158,7 @@ const shortSpan = (d: string) => `${parts(d).date} ${parts(d).month.slice(0, 3)}
 function moved(plan: Plan, from: string, to: string): string {
   if (from === to) return 'Finishes on the same day';
   const n = workingDaysBetween(plan.calendar, from < to ? from : to, from < to ? to : from) - 1;
-  return `Finishes ${n} working ${n === 1 ? 'day' : 'days'} ${to < from ? 'sooner' : 'later'}`;
+  return `Finishes ${daysOf(n)} ${to < from ? 'sooner' : 'later'}`;
 }
 export function editRows(edits: JiraEdit[], plan: Plan, repair: Repair, names: Names): Edit[] {
   return [...new Set(edits.map((e) => e.task))].map((id) => {
@@ -169,8 +179,8 @@ export function afterNo(rescue: Rescue, rows: Row[], names: Names): { who: strin
   if (!['asking', 'choosing'].includes(rescue.stage) || last?.verdict !== 'no') return null;
   const people = [...new Set(rows.map((r) => r.person))], asked = askedAt(rescue, people), instead = people.filter((p) => { const a = asked.get(p); return a && !a.first && a.at >= last.at; });
   const kept = [...new Set(rows.filter((r) => r.status === 'yes').map((r) => r.person))];
-  const left = [...new Set(openRows(rows).map((r) => r.person))], whose = kept.length === 1 ? `${names.person(kept[0])}’s yes` : `the yes from ${everyone(kept, names)}`;
+  const left = [...new Set(openRows(rows).map((r) => r.person))], keep = kept.length ? `you keep ${kept.length === 1 ? `${names.person(kept[0])}’s yes` : `the yes from ${everyone(kept, names)}`}` : '';
   // Only the newly asked are left: nobody else has to start again, and that is the news.
-  if (kept.length && left.length === instead.length) return { who: names.person(last.person), text: `Now only ${everyone(instead, names)} ${instead.length === 1 ? 'has' : 'have'} to answer, because ${whose} still counts.` };
-  return { who: names.person(last.person), text: `${instead.length ? `Still On asked ${everyone(instead, names)} instead` : 'The new plan needs nobody else'}${kept.length ? `, and ${whose} still counts` : ''}.` };
+  if (keep && instead.length && left.length === instead.length) return { who: names.person(last.person), text: `Now only ${everyone(instead, names)} ${instead.length === 1 ? 'has' : 'have'} to answer, because ${keep}.` };
+  return { who: names.person(last.person), text: `${instead.length ? `Still On asked ${everyone(instead, names)} instead` : 'Your new plan needs nobody else'}${keep && `, and ${keep}`}.` };
 }

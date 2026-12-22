@@ -40,8 +40,8 @@ export function Sheet({ label, wide, close, children, end = 'Close' }: { label: 
   useEffect(() => { box.current?.showModal(); }, []);
   return <dialog ref={box} className={wide ? 'wide' : ''} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); close(); }}><h2 id={id}>{label}</h2>{children}<Button kind="line" className="btn line end" onClick={close}>{end}</Button></dialog>;
 }
-export function Tile({ icon, label, figure, of, note, tone }: { icon: IconName; label: string; figure: string; of?: string; note: string; tone?: 'late' | 'yes' }) {
-  return <div className={`tile ${tone ? `loud felt ${tone}` : ''}`}><dt><Icon name={icon} size={15} />{label}</dt><dd><b>{figure}</b>{of && <span>{of}</span>}</dd>{note && <dd className="context">{note}</dd>}</div>;
+export function Tile({ icon, label, figure, of, note, tone }: { icon: IconName; label: ReactNode; figure: string; of?: string; note: string; tone?: 'late' | 'yes' }) {
+  return <div className={`tile ${tone ? `loud felt ${tone}` : ''}`}><dt><Icon name={icon} size={15} /><span>{label}</span></dt><dd><b>{figure}</b>{of && <span>{of}</span>}</dd>{note && <dd className="context">{note}</dd>}</div>;
 }
 export const Button = ({ kind = 'quiet', off, children, ...more }: { kind?: 'main' | 'quiet' | 'line' | 'ghost' | 'link'; off?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) =>
   <button type="button" className={`btn ${kind}`} {...more} disabled={off}>{children}</button>;

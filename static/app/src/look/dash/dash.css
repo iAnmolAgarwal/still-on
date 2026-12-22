@@ -51,14 +51,14 @@ h2{font-size:16px;font-weight:700;line-height:1.3}
 h1{margin-top:5px;font:700 27px/1.2 DashSans,system-ui,sans-serif;letter-spacing:-.012em}
 .jira{display:flex;align-items:center;gap:6px;margin-left:auto;padding:4px 11px 4px 8px;border-radius:20px;background:var(--tint);font-size:13.5px;font-weight:600;white-space:nowrap}
 .jira.saved{background:var(--yes);color:var(--on-fill)}
-.partial{margin-top:1px;line-height:17px;color:var(--soft)}.news{font-size:17px;line-height:21px;font-weight:600;color:var(--ink)}.partial+.tiles{margin-top:6px}
+.partial{margin-top:1px;line-height:17px;color:var(--soft)}.news{margin-top:0;font-size:17px;line-height:20px;font-weight:600;color:var(--ink)}.partial+.tiles{margin-top:5px}
 .tiles{display:grid;grid-template-columns:1.62fr .92fr 1.02fr 1.08fr;gap:11px;margin-top:12px}
 .tile{padding:10px 13px 11px;border:1px solid var(--rim);border-radius:14px;background:var(--card);box-shadow:0 0 0 .5px var(--hair)}
 .tile dt{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--soft)}
 .tile dd{display:flex;align-items:baseline;gap:6px;margin-top:3px;white-space:nowrap}
 .tile dd b{font:700 29px/1.24 DashSans,system-ui,sans-serif;letter-spacing:-.02em}.tile dd span{font-size:15px;font-weight:600;color:var(--soft)}
-.tile .context{margin-top:1px;font-size:14px;line-height:1.35;color:var(--soft)}
-.tile.loud{padding:11px 17px 12px;border:0}.tile.loud dt,.tile.loud .context{color:inherit}.tile.loud dd b{font-size:36px;line-height:1.02}.tile.loud .context{font-weight:600}
+.tile .context{white-space:normal;margin-top:1px;font-size:14px;line-height:1.35;color:var(--soft)}
+.tile .slim{display:none}.tile.loud{padding:11px 17px 12px;border:0}.tile.loud dt,.tile.loud .context{color:inherit}.tile.loud dd b{font-size:36px;line-height:1.02}.tile.loud .context{font-weight:600}
 
 /* Felt: the date and the people are the only soft things on the page. Dark letters on every wool. The pictures are double size, their corners never stretch, and loose fibres hang 5 px outside the box. */
 .felt{position:relative;isolation:isolate;border-radius:19px;background:none;color:var(--on-fill);box-shadow:4px 9px 16px -7px var(--shade-deep)}
@@ -161,10 +161,12 @@ thead th{font-size:13.5px;font-weight:600;color:var(--soft)}
 .chain p{grid-column:2/-1;line-height:17px}.chain em{margin-right:4px;font-style:normal;font-weight:600;color:var(--yes-ink)}
 .chain .first>b,.chain .last>b{font-weight:650}.chain .first i,.chain .last.late i{background:var(--late)}.chain .last.yes i{background:var(--yes)}
 .chain .last{flex:none;padding-bottom:0}.chain .last p{font-weight:600}.chain .last.late .new,.chain .last.late p{color:var(--late-ink)}.chain .last.yes .new,.chain .last.yes p{color:var(--yes-ink)}
-.chain .skipped>b,.chain .skipped .new{color:var(--soft)}.chain .skipped i{background:var(--card);border:2px solid var(--bark)}
+/* A skipped task never looks open: no dot, its name and old date crossed out, and the arrow runs past it. */
+.chain .skipped>b,.chain .skipped .new{color:var(--soft)}.chain .skipped>b,.chain .skipped .was,.fullchart .skipped>b>span,.fullchart .skipped .was,.changes .skipped th>span,.changes .skipped .was{text-decoration:line-through}.fullchart .skipped>b>span,.changes .skipped th>span{color:var(--soft)}
 /* The arrow that pushes the next task. It is orange for as long as there is delay to pass on. */
 .chain li:not(.heads,.last,.more):before{content:"";position:absolute;left:8px;top:15px;bottom:2px;width:2px;background:var(--bark)}
 .chain li:not(.heads,.last,.more):after{content:"";position:absolute;left:4px;bottom:-3px;border:5px solid transparent;border-top:6px solid var(--bark);border-bottom:0}
+#root .chain .past:before{bottom:0}#root .chain .past:after{display:none}#root .chain .skipped:not(.first):before{top:0}
 .chain .late:not(.last):before{background:var(--late)!important}.chain .late:not(.last):after{border-top-color:var(--late)!important}
 .chain .more{display:block;flex:none;padding:3px 0 0 24px;color:var(--soft)}
 .choose .chain li{padding-bottom:5px}
@@ -210,8 +212,9 @@ dialog.wide{width:min(1120px,calc(100vw - 40px));padding:24px 28px 20px}
 
 /* The panel on a task */
 .panel{display:grid;gap:12px;max-width:420px;padding:16px 18px 18px}.panel header{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}.panel .logo{height:21px}.panel header span{padding-left:10px;border-left:1.5px solid var(--sand)}
-body:has(.panel){background-size:100% 170px}.panel h1{margin:2px 0 0;font-size:21px;line-height:1.25;text-wrap:pretty}.panel .three{margin:4px 0 0}.panel .three .btn{padding:0 8px}.panel dl{display:grid;gap:2px;padding-top:12px;border-top:1px solid var(--line)}.panel dt{font-size:13.5px;font-weight:600;color:var(--soft)}.panel dd+dt{margin-top:8px}.panel form{display:grid;gap:6px}.panel form select,.panel form input{height:42px;width:100%;padding:0 10px;border:1.5px solid var(--sand);border-radius:10px;background:var(--field)}.panel label{font-weight:600}.panel .foot{margin:0}
+body:has(.panel){min-height:100vh;background-size:100% 170px}.panel h1{margin:2px 0 0;font-size:21px;line-height:1.25;text-wrap:pretty}.panel .three{margin:4px 0 0}.panel .three .btn{padding:0 8px}.panel dl{display:grid;gap:2px;padding-top:12px;border-top:1px solid var(--line)}.panel dt{font-size:13.5px;font-weight:600;color:var(--soft)}.panel dd+dt{margin-top:8px}.panel form{display:grid;gap:6px}.panel form select,.panel form input{height:42px;width:100%;padding:0 10px;border:1.5px solid var(--sand);border-radius:10px;background:var(--field)}.panel label{font-weight:600}.panel .foot{margin:0}
 
+@media (max-width:1290px){.dash{grid-template-columns:minmax(0,1fr) 322px;padding:14px 18px}.tiles{grid-template-columns:repeat(4,auto);gap:9px}.tile{padding-inline:11px}.tile.loud{padding-inline:15px}.tile.loud dd b{font-size:32px;line-height:1.15}.tile dd b{font-size:26px;line-height:1.38}.tile .wide{display:none}.tile .slim{display:inline}.track .near{display:none}.rail h2{font-size:16px}}
 @media (max-width:1180px){.dash{grid-template-columns:minmax(0,1fr) 300px;padding:18px 20px}.tiles{grid-template-columns:repeat(3,1fr)}.tile.loud{grid-column:1/-1}h1{font-size:22px}.recovery .detail,.plans .detail,.answers .detail,.log .detail{display:none}.under .person:before{top:-36px;height:50px}
  .rows{display:block}.rows h3{display:none}.track .marker span,.track .goal span,.block p>.ico{display:none}.block{padding:9px 10px}.block .who span{display:none}
  .answers table{table-layout:fixed}.answers td,.answers th{padding-right:10px}.answers tbody td{padding-top:5px;padding-bottom:5px}.answers th:nth-child(1){width:94px}.answers th:nth-child(3){width:156px}.answers th:nth-child(4){width:70px}.answers th:nth-child(5),.answers .ifno{width:150px}.worth{white-space:normal}.badge{padding:3px 8px 3px 6px;font-size:13px}
@@ -220,3 +223,4 @@ body:has(.panel){background-size:100% 170px}.panel h1{margin:2px 0 0;font-size:2
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 /* The narrow rules above are for the dashboard. The panel has room for the days and the sign. */
 .panel .block .who span{display:inline}.panel .block p>.ico{display:block}.panel .block{padding:10px 16px 11px}
+.panel .as{margin:0}

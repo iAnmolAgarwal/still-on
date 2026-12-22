@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyAnswers, repair as solve, workingDaysBetween, type Answer, type Api, type JiraEdit, type Reply, type Slip } from '../core';
 import type { World } from '../preview/memory';
 import { chain } from '../story';
-import { count, inTitles, list, longDay, namesOf, price, shortDay } from '../words';
+import { inTitles, list, longDay, namesOf, price, shortDay } from '../words';
 import { Answers } from './Answers';
 import { Changes } from './Changes';
 import { AnswerFor, DemoStrip } from './Demo';
@@ -11,7 +11,7 @@ import { Ideas, ideaKey, ideasTitle, OfferSheet, PickIdea, type Offered } from '
 import { chainOf, chartOf, factsOf, ideasOf, keyOf, openRows, peopleOf, withOthers } from './model';
 import { Pick, Plans } from './Plans';
 import { Recovery } from './Recovery';
-import { afterNo, answersNote, bare, clock, curly, dateNote, dayMonth, editRows, everyone, goalName, happened, headline, moneyNote, remindFrom, sinceWhen, unpriced, wonNote, workingDays } from './say';
+import { afterNo, answersNote, bare, clock, curly, dateNote, daysOf, dayMonth, editRows, everyone, goalName, happened, headline, launches, moneyNote, remindFrom, sinceWhen, unpriced, wonNote } from './say';
 import { Schedule } from './Schedule';
 import { Partial } from './States';
 import { Button, Card, Icon, Logo, Tile, type IconName } from './ui';
@@ -23,8 +23,8 @@ const KIND: Record<string, IconName> = { late: 'late', asked: 'send', yes: 'chec
 /** How many entries of the history fit when a long one takes two lines. */
 const fitting = (texts: string[], lines: number) => { let used = 0, n = 0; while (n < texts.length && (used += texts[n].length > 36 ? 2 : 1) <= lines) n++; return Math.max(1, n); };
 /** What asking leads to, so that nobody is afraid to press the button. */
-const AFTER: [IconName, string][] = [['people', 'You see every answer here.'], ['compare', 'After a no, we look for another plan.'], ['save', 'Once everyone agrees, you save to Jira.'], ['undo', 'You can undo it for seven days.']];
-const BEFORE: [IconName, string][] = [['compare', 'You see the plan and its cost.'], ['send', 'Your question goes out in Jira.'], ['save', 'Once everyone agrees, you save to Jira.'], ['undo', 'You can undo it for seven days.']];
+const AFTER: [IconName, string][] = [['people', 'You see every answer here.'], ['compare', 'After a no, Still On looks for another plan.'], ['save', 'Once everyone says yes, you save to Jira.'], ['undo', 'You can undo it for 7 days.']];
+const BEFORE: [IconName, string][] = [['compare', 'You see the plan and its cost.'], ['send', 'Your question goes out in Jira.'], ['save', 'Once everyone says yes, you save to Jira.'], ['undo', 'You can undo it for 7 days.']];
 
 export function Dashboard({ world, open, slip: first, passes, visit, demo }: Start & { /** The sample: its people are made up, so somebody answers for them. */ demo?: boolean; /** Opens an address outside this page. */ visit?: (url: string) => void; /** Only the sample uses this: its clock moves on around every answer. */ passes?: (when: 'before' | 'after') => void }) {
   const [{ plan, incomplete, noticed }, setRead] = useState(open), [slip, setSlip] = useState(first), [rescue, setRescue] = useState(open.rescue), [picked, pick] = useState<string | null>(null);
@@ -86,55 +86,59 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
 
   const again = rescue ? remindFrom(rescue) : 0, tooSoon = Date.now() < again, skipped = changes.filter((e) => e.skipped);
   const next = (): ReactNode => {
-    if (!rescue && ideas.length && asking) return <><h3>{ideasTitle(ideas.length)}</h3><p>The earliest date is now {shortDay(result!.kind === 'impossible' ? result!.earliest : plan.goal.date, plan.today)}.</p>
+    if (!rescue && ideas.length && asking) return <><h3>{ideasTitle(ideas, names)}</h3><p>Right now, your earliest date is {shortDay(result!.kind === 'impossible' ? result!.earliest : plan.goal.date, plan.today)}.</p>
       <PickIdea ideas={ideas} chosen={ideaKey(asking)} names={names} choose={setIdea} />
-      <Button kind="main" off={busy || !live} onClick={() => { setNote(null); setWriting(true); }}>Prepare the question{arrow}</Button><p>Nobody is asked until you send it.</p></>;
-    if (!rescue && (!repair || !possible || !facts.without.daysLate)) return <><h3>{facts.without.daysLate ? 'Ask for more help, or for a later date.' : 'Nothing has to change.'}</h3><p>{facts.without.daysLate ? `The earliest date possible is ${result?.kind === 'impossible' ? longDay(result.earliest, plan.today) : 'not known yet'}.` : 'The other tasks leave enough room for this delay.'}</p></>;
-    if (!rescue) return <><h3>{repairs.length > 1 ? `Choose one of ${count(repairs.length)} plans.` : `Send the question to ${everyone(people, names)}.`}</h3>
+      <Button kind="main" off={busy || !live} onClick={() => { setNote(null); setWriting(true); }}>See the question{arrow}</Button><p>Nobody is asked until you send it.</p></>;
+    if (!rescue && (!repair || !possible || !facts.without.daysLate)) return <><h3>{facts.without.daysLate ? 'Ask for more help, or for a later date.' : 'You don’t have to do anything.'}</h3><p>{facts.without.daysLate ? `Your earliest date is ${result?.kind === 'impossible' ? longDay(result.earliest, plan.today) : 'not known yet'}.` : 'Your other tasks leave enough room for this delay.'}</p></>;
+    if (!rescue) return <><h3>{repairs.length > 1 ? `Choose one of these ${repairs.length} plans.` : `Ask ${everyone(people, names)}.`}</h3>
       {repairs.length > 1 && <Pick repairs={repairs} chosen={repair!.id} names={names} choose={pick} />}
-      <Button kind="main" off={busy || !live} onClick={() => void ask()}>{repair!.money ? `Ask about the ${price(repair!.money, names.currency)} plan` : 'Ask about this plan'}{arrow}</Button>
-      <p>{everyone(people, names)} {people.length > 1 ? 'each get' : 'gets'} one question in Jira. No task date changes until everyone has agreed.</p></>;
-    if (stage === 'choosing') return <><h3>{ideas.length ? 'Ask somebody else.' : 'Choose another plan.'}</h3><p>The answers so far leave no plan that keeps the date.{ideas.length > 0 && ' Go back, and prepare another question.'}</p><Button kind="main" off={busy} onClick={() => void drop()}>Go back to the plans{arrow}</Button></>;
-    if (stage === 'agreed') return <><h3>Save {count(changes.length)} {changes.length === 1 ? 'change' : 'changes'} to Jira.</h3>
-      <p>{skipped.length > 0 && `${list(skipped.map((e) => `“${e.title}”`))} will be skipped, and `}{count(changes.length - skipped.length)}{skipped.length ? ' other' : ''} {changes.length - skipped.length === 1 ? 'task gets' : 'tasks get'} new dates. Until you save, everyone still sees the old ones.</p>
-      <Button kind="main" off={busy || !edits.length} onClick={() => void save()}>Save to Jira{arrow}</Button><p>You can undo it for seven days.</p></>;
-    if (saved) return <><h3>You are done.</h3><p>The new dates are in Jira, and everyone can see them. {rescue.record?.pageUrl && visit && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</p>
+      <Button kind="main" off={busy || !live} onClick={() => void ask()}>{people.length > 3 ? `Ask these ${people.length} people` : repairs.length > 1 ? `Ask ${everyone(people, names)}` : 'Send the question'}{arrow}</Button>
+      <p>{people.length > 1 ? 'Each of them gets' : `${everyone(people, names)} gets`} one question in Jira. No task date changes until everyone says yes.</p></>;
+    if (stage === 'choosing') return <><h3>{ideas.length ? 'Ask somebody else.' : 'Choose another plan.'}</h3><p>With the answers so far, no plan makes your date.{ideas.length > 0 && ' Go back and choose another question.'}</p><Button kind="main" off={busy} onClick={() => void drop()}>Go back to the plans{arrow}</Button></>;
+    if (stage === 'agreed') return <><h3>Save {changes.length} {changes.length === 1 ? 'change' : 'changes'} to Jira.</h3>
+      <p>{skipped.length > 0 && `${list(skipped.map((e) => `“${e.title}”`))} will be skipped, and `}{changes.length - skipped.length}{skipped.length ? ' other' : ''} {changes.length - skipped.length === 1 ? 'task gets' : 'tasks get'} new dates. Until you save, your team still sees the old ones.</p>
+      <Button kind="main" off={busy || !edits.length} onClick={() => void save()}>Save to Jira{arrow}</Button><p>You can undo it for 7 days.</p></>;
+    if (saved) return <><h3>You’re done.</h3><p>Your team can see the new dates in Jira. {rescue.record?.pageUrl && visit && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</p>
       {/* The sentence itself says when saving again can help. */ said && <p className="said" role="status">{said} {/Save again/.test(said) && <Button kind="link" off={busy} onClick={() => void save()}>Save again</Button>}</p>}
       <Button kind="ghost" off={busy} onClick={() => void undo()}>Undo in Jira</Button></>;
-    const both = missing.length === 1 ? names.person(missing[0]) : missing.length > 2 ? `${count(missing.length)} people` : everyone(missing, names);
-    return <><h3>{tooSoon || no ? `Wait for ${both}.` : `Remind ${both}.`}</h3>
+    const both = missing.length === 1 ? names.person(missing[0]) : missing.length > 2 ? `${missing.length} people` : everyone(missing, names);
+    return <><h3>{`You’re waiting for ${both}.`}</h3>
       <p>{sinceWhen(rescue, missing, names)}</p>
-      <Button kind="main" off={busy || tooSoon} onClick={() => void remind()}>{tooSoon ? `You can remind them from ${clock(again)}` : <>Send a reminder{arrow}</>}</Button>
-      <p>{sure ? <>The answers so far will be lost. <Button kind="link" onClick={() => void drop()}>Stop asking</Button> <Button kind="link" onClick={() => setSure(false)}>Keep going</Button></> : <>No task date changes until everyone has agreed. <Button kind="link" onClick={() => setSure(true)}>Choose another plan</Button></>}</p></>;
+      <Button kind="main" off={busy || tooSoon} onClick={() => void remind()}>{tooSoon ? `You can send a reminder from ${clock(again)}` : <>Send {missing.length === 1 ? names.person(missing[0]) : 'them'} a reminder{arrow}</>}</Button>
+      <p>{sure ? <>You’ll lose the answers so far. <Button kind="link" onClick={() => void drop()}>Stop asking</Button> <Button kind="link" onClick={() => setSure(false)}>Keep going</Button></> : <>No task date changes until everyone says yes. <Button kind="link" onClick={() => setSure(true)}>Choose another plan</Button></>}</p></>;
   };
 
   const kept = `${goalName(plan)} ${late === 0 ? 'stays on' : 'would be on'} ${shortDay(facts.now.finish, plan.today)}.`, all4 = facts.without.daysLate;
   const cheap = Math.min(...repairs.map((r) => r.money)), dear = Math.max(...repairs.map((r) => r.money)), cost = (n: number) => (n ? price(n, names.currency) : 'None');
   const tiles = asked || !all4 ? <>
     <Tile icon="days" label="Days won back" figure={String(facts.won)} of={`of ${all4}`} note={wonNote(facts, rows, names)} />
-    <Tile icon="people" label="Answers" figure={String(asked ? people.length - missing.length : 0)} of={`of ${people.length}`} note={asked ? answersNote(rows, stage === 'asking' ? nos : []) : 'Nobody has to be asked.'} />
-    <Tile icon="coin" label="Cost of this plan" figure={cost(repair?.money ?? 0)} note={moneyNote(repair, rescue?.options.concat(options) ?? options, names)} />
+    {stage === 'choosing' ? <><Tile icon="people" label="Answers" figure={String(new Set(rescue!.answers.map((a) => a.person)).size)} note={nos.length === 1 ? `${nos[0]} said no.` : `${nos.length} people said no.`} />
+      {ideas.length ? <Tile icon="people" label="Helpful questions" figure={String(ideas.length)} note="One yes is enough." /> : <Tile icon="flag" label="Earliest date" figure={result?.kind === 'impossible' ? shortDay(result.earliest, plan.today).replace(/^\w+ /, '') : 'Unknown'} note="With the answers so far." />}</> : <>
+    <Tile icon="people" label="Answers" figure={String(asked ? people.length - missing.length : 0)} of={`of ${people.length}`} note={asked ? answersNote(rows, stage === 'asking' ? nos : []) : 'You don’t have to ask anybody.'} />
+    <Tile icon="coin" label="Cost of this plan" figure={cost(repair?.money ?? 0)} note={moneyNote(repair, rescue?.options.concat(options) ?? options, names)} /></>}
   </> : <>
     <Tile icon="days" label="Days to win back" figure={String(all4)} note="Working days only." />
-    {ideas.length ? <Tile icon="people" label="Helpful questions" figure={String(ideas.length)} note={ideas.length > 1 ? 'One yes is enough.' : 'A yes is enough.'} /> : <Tile icon="compare" label={repairs.length > 1 ? 'Plans to compare' : 'Plans so far'} figure={String(repairs.length)} note={repairs.length > 1 && result && result.kind !== 'on-track' ? `From ${result.proof.possible.toLocaleString('en-GB')} combinations.` : 'More offers give you a choice.'} />}
-    {possible ? <Tile icon="coin" label="Extra cost" figure={repair && repairs.length === 1 && unpriced(repair, options) ? 'Open' : cost(cheap)} of={dear > cheap ? `to ${cost(dear)}` : undefined} note={repairs.length > 1 ? `We suggest the ${cost(repairs[0].money)} plan.` : moneyNote(repair, options, names)} />
-      : !rows.length ? <Tile icon="log" label="Offers so far" figure="0" note="Nobody has offered yet." /> : <Tile icon="flag" label="Earliest date" figure={result?.kind === 'impossible' ? shortDay(result.earliest, plan.today).replace(/^\w+ /, '') : 'Unknown'} note="With every offered change." />}
+    {ideas.length ? <Tile icon="people" label="Helpful questions" figure={String(ideas.length)} note="One yes is enough." /> : <Tile icon="compare" label={repairs.length > 1 ? 'Plans to compare' : 'Plans so far'} figure={String(repairs.length)} note={repairs.length > 1 && result && result.kind !== 'on-track' ? `From ${result.proof.possible.toLocaleString('en-GB')} combinations.` : 'More offers give you a choice.'} />}
+    {possible ? <Tile icon="coin" label="Extra cost" figure={repair && repairs.length === 1 && unpriced(repair, options) ? 'Open' : cost(cheap)} of={dear > cheap ? `to ${cost(dear)}` : undefined} note={repairs.length > 1 ? `The ${cost(repairs[0].money)} plan hurts least.` : moneyNote(repair, options, names)} />
+      : !rows.length ? <Tile icon="log" label="Offers so far" figure="0" note="Nobody has offered yet." /> : <Tile icon="flag" label="Earliest date" figure={result?.kind === 'impossible' ? shortDay(result.earliest, plan.today).replace(/^\w+ /, '') : 'Unknown'} note="With all offers so far." />}
   </>;
-  const detail = !asked ? (repair && possible ? (repairs.length > 1 ? `This is what the ${cost(repair.money)} plan would win back.` : 'This is what the plan would win back.') : '') : facts.conditional || (facts.won < all4 && facts.won > 0) ? 'Only agreed days move the date.' : '';
+  const detail = !asked ? (repair && possible ? (repairs.length > 1 ? `This is what the ${cost(repair.money)} plan would win back.` : 'This is what the plan would win back.') : '') : facts.conditional || (facts.won < all4 && facts.won > 0) ? 'Only a yes moves your date.' : '';
+  const head = headline(plan, facts, task, rescue, possible, { ideas, earliestShort: short, offer, no: no?.who ?? null }), does = launches(plan);
+  const when = saved || !all4 ? `You ${does} on` : stage === 'agreed' ? `Once you save, you ${does} on` : <><span className="wide">If nothing else changes, you</span><span className="slim">For now, you</span> {does} on</>;
   return (
     <main className={`dash ${asked ? 'asked' : 'choose'}${ideas.length ? ' open' : ''}`} aria-busy={!live}>
       <div className="left">
         <section className="card head" aria-label="Where the date stands">
           <div className="line1"><Logo /><p className="name">{curly(plan.title)}{demo && <b>Sample</b>}</p>
-            <p className={`jira${saved ? ' saved' : ''}`}><Icon name={saved ? 'check' : 'lock'} size={15} />{saved ? 'Jira has the new dates' : stage === 'agreed' ? 'Jira still has the old dates' : undone ? 'Jira has the old dates again' : 'No task dates have changed'}</p></div>
-          <h1>{headline(plan, facts, task, rescue, possible, { ideas, earliestShort: short, offer, no: no?.who ?? null })}</h1>
+            <p className={`jira${saved ? ' saved' : ''}`}><Icon name={saved ? 'check' : 'lock'} size={15} />{saved ? 'Jira has your new dates' : stage === 'agreed' ? 'Jira still has your old dates' : undone ? 'Jira has your old dates again' : 'Your dates in Jira haven’t changed'}</p></div>
+          <h1>{head}</h1>
           {no && stage === 'asking' && <p className="partial news">{no.text}</p>}
           {incomplete && <p className="partial">{curly(incomplete)}</p>}
-          <dl className="tiles"><Tile icon="flag" label={`${goalName(plan).length > 16 ? 'Your date' : goalName(plan)}, as it stands now`} figure={shortDay(facts.now.finish, plan.today)} note={dateNote(late, stage)} tone={late ? 'late' : 'yes'} />{tiles}</dl>
+          <dl className="tiles"><Tile icon="flag" label={when} figure={shortDay(facts.now.finish, plan.today)} note={dateNote(late, head)} tone={late ? 'late' : 'yes'} />{tiles}</dl>
         </section>
         {all4 > 0 && <Recovery plan={plan} facts={facts} names={names} detail={detail} />}
-        {repairs.length > 0 && repair && <Plans plan={plan} repairs={repairs} chosen={repair.id} options={options} names={names} choose={pick} made={offer ? `${offers.at(-1)!.who}’s ${workingDays(offers.at(-1)!.days)} would make it possible.` : null} />}
-        {!rescue && result?.kind === 'impossible' && <Ideas ideas={ideas} goal={plan.goal.date} offers={rows.length ? { from: `${everyone(people, names)} ${people.length > 1 ? 'have' : 'has'}`, to: result.earliest } : null} names={names} />}
+        {repairs.length > 0 && repair && <Plans plan={plan} repairs={repairs} chosen={repair.id} options={options} names={names} choose={pick} made={offer ? `${offers.at(-1)!.who}’s ${daysOf(offers.at(-1)!.days)} would make it possible.` : null} />}
+        {!rescue && result?.kind === 'impossible' && <Ideas ideas={ideas} goal={plan.goal.date} offers={rows.length ? { from: everyone(people, names), one: people.length === 1, to: result.earliest } : null} names={names} />}
         {stage === 'choosing' && <Ideas ideas={ideas} goal={plan.goal.date} offers={null} asked names={names} />}
         {rescue && repair && (stage === 'agreed' || saved ? <Changes edits={changes} saved={saved} kept={kept} /> : <Answers noticed={noticed} plan={plan} rescue={rescue} rows={rows} options={rescue.options.concat(options)} names={names} />)}
       </div>

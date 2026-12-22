@@ -4,20 +4,19 @@
  */
 import type { CSSProperties } from 'react';
 import type { Plan } from '../core';
-import { capital, count, parts, type Names } from '../words';
+import { parts, type Names } from '../words';
 import type { Facts, Stretch } from './model';
-import { everyone, needsOf, STATUS, workingDays } from './say';
+import { daysOf, everyone, needsOf, STATUS, workingDays } from './say';
 import { Card, Face, Icon, Sign } from './ui';
 
-const daysOf = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 function title(facts: Facts) {
   const all = facts.without.daysLate;
-  if (facts.won <= 0) return `${capital(workingDays(all))} ${all === 1 ? 'has' : 'have'} to be won back.`;
-  if (facts.won === all) return all === 1 ? 'The lost day is won back.' : `All ${workingDays(all)} are won back.`;
-  return `${capital(count(facts.won))} of the ${workingDays(all)} ${facts.won === 1 ? 'is' : 'are'} won back.`;
+  if (facts.won <= 0) return `You need to win back ${daysOf(all)}.`;
+  if (facts.won === all) return all === 1 ? 'You’ve won back the lost day.' : `You’ve won back all ${workingDays(all)}.`;
+  return `You’ve won back ${facts.won} of ${daysOf(all)}.`;
 }
-function Block({ s, names }: { s: Stretch; names: Names }) {
-  if (!s.asks.length) return <li className="block felt nobody"><p>Nobody has offered {s.days === 1 ? 'this day' : `these ${count(s.days)} days`} yet.</p></li>;
+function Block({ s, names, small }: { s: Stretch; names: Names; small: boolean }) {
+  if (!s.asks.length) return <li className="block felt nobody"><p>{small ? 'Nobody yet' : `Nobody has offered ${s.days === 1 ? 'this day' : `these ${s.days} days`} yet.`}</p></li>;
   const on = s.status === 'if' ? s.asks.map((a) => needsOf(a, names)).find(Boolean) : null;
   return (
     <li className={`block felt ${s.status}`}>
@@ -39,13 +38,13 @@ export function Recovery({ plan, facts, names, detail }: { plan: Plan; facts: Fa
         <div className="track">
           <span className="hear">Your date is {say(plan.goal.date)}. Right now it would be {say(stops[at])}.</span>
           <ol aria-hidden="true">
-            {stops.map((d, i) => i !== at && (i === 0 || i === n || (i % every === 0 && Math.abs(i - at) >= every && n - i >= every && !crowded(i))) && <li key={d} className={i === 0 ? 'goal' : i > at ? 'past' : ''} style={place(i)}>{i === 0 && <Icon name="flag" size={14} />}{i > 0 ? say(d) : near < 0.155 ? '' : <>{near >= 0.24 && <span>Your date, </span>}{say(d).replace(/^\D+ /, '')}</>}</li>)}
+            {stops.map((d, i) => i !== at && (i === 0 || i === n || (i % every === 0 && Math.abs(i - at) >= every && n - i >= every && !crowded(i))) && <li key={d} className={i === 0 ? 'goal' : `${i > at ? 'past' : ''}${i - at === 1 && n > 3 && at === 0 ? ' near' : ''}`} style={place(i)}>{i === 0 && <Icon name="flag" size={14} />}{i > 0 ? say(d) : near < 0.155 ? '' : <>{near >= 0.24 && <span>Your date, </span>}{say(d).replace(/^\D+ /, '')}</>}</li>)}
             <li className={`marker ${at ? 'late' : 'yes'}`} style={place(at)}>{!at && <Icon name="flag" size={14} />}<span>Now: </span>{say(stops[at])}</li>
           </ol>
           <div className="line" aria-hidden="true">{stops.slice(1).map((d, i) => <i key={d} className={i < at ? 'late' : 'yes'} />)}<b className={at ? 'late' : 'yes'} style={place(at)} /></div>
         </div>
         <h3>Who helps</h3>
-        <ol className={`blocks${n > 6 ? ' dense' : ''}`} style={{ gridTemplateColumns: facts.stretches.map((s) => `minmax(0, ${s.days}fr)`).join(' ') }}>{facts.stretches.map((s) => <Block key={s.asks[0]?.option.change.task ?? 'nobody'} s={s} names={names} />)}</ol>
+        <ol className={`blocks${n > 6 ? ' dense' : ''}`} style={{ gridTemplateColumns: facts.stretches.map((s) => `minmax(0, ${s.days}fr)`).join(' ') }}>{facts.stretches.map((s) => <Block key={s.asks[0]?.option.change.task ?? 'nobody'} s={s} names={names} small={s.days / n < 0.24} />)}</ol>
       </div>
     </Card>
   );
