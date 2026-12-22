@@ -1,5 +1,5 @@
 /** Notices slips while nobody has Still On open, and says so once on the late task. */
-import type { TaskId } from '../core/types';
+import type { Slip, TaskId } from '../core/types';
 import { PlanError, solve } from './engine';
 import { ask } from './jira';
 import { look, notice, toPlan } from './plan';
@@ -7,6 +7,11 @@ import { path, type Caller, type World } from './ports';
 import { plansIn, plansWatching, readCurrent, readPlanRecord } from './records';
 import { JiraRefused, Stop } from './trouble';
 import { daysText, doc, longDay, longDays, say } from './words';
+
+/** Comments per plan and day, so nobody finds twenty at once. */
+const MOST_A_DAY = 3;
+const MOST_TRIES = 10;
+const NEXT = 'daily-next';
 
 /** Nobody is signed in when Jira sends an event, so everything is read as the app. */
 export function appCaller(world: World, projectKey: string | null = null): Caller {
@@ -29,14 +34,21 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
     const result = solve(plan, notice(view), [], []);
     if (result.kind === 'on-track') return [];
     const told: TaskId[] = [];
-    for (const slip of late.slice(0, 3)) {
-      const seen = view.tasks.get(slip.task)!;
-      // Once per task and new date. Jira may deliver the same event twice, and the daily check sees it again.
-      if (!(await store.claim(`told:${id}:${slip.task}:${seen.end ?? seen.start}`, true))) continue;
-      await ask(caller, 'app', 'POST', path`/rest/api/3/issue/${slip.task}/comment`, {
+    // Once per task and new date. Jira may deliver the same event twice, and the daily check sees it again.
+    const mark = ({ task }: Slip) => { const seen = view.tasks.get(task)!; return `told:${id}:${task}:${seen.end ?? seen.start}`; };
+    const known = await store.getMany(late.map(mark));
+    for (const slip of late.filter((s) => !known.has(mark(s))).slice(0, MOST_TRIES)) {
+      if (told.length >= MOST_A_DAY) break;
+      if (!(await store.claim(mark(slip), true))) continue;
+      try { await ask(caller, 'app', 'POST', path`/rest/api/3/issue/${slip.task}/comment`, {
         body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${longDays(slip.reason ?? '')} That puts ${longDay(plan.goal.date)} at risk.`)], [say('Open Still On to see how you can still make it.')]),
         properties: [{ key: 'still-on', value: { tag: `late:${id}` } }],
-      });
+      }); } catch (error) {
+        // Nobody was told, so tomorrow it is tried again. One task that takes no comments doesn't hold up the others.
+        await store.remove([mark(slip)]);
+        if (!(error instanceof JiraRefused) || error.busy) throw error;
+        continue;
+      }
       told.push(slip.task);
     }
     return told;
@@ -63,8 +75,13 @@ export async function onIssueChange(world: World, event: any): Promise<TaskId[]>
 /** Once a day, for what no event tells: a task that should have started or finished by now. */
 export async function daily(world: World): Promise<void> {
   const started = world.now().getTime();
-  for (const key of await world.store.list('plan:')) {
-    if (world.now().getTime() - started > 45_000) return;
-    await checkPlan(appCaller(world), key.slice('plan:'.length));
+  const plans = (await world.store.list('plan:')).sort();
+  // Where yesterday ran out of time. That plan may be gone by now, so the next one after it will do.
+  const from = await world.store.get<string>(NEXT);
+  const first = from ? Math.max(0, plans.findIndex((k) => k >= from)) : 0;
+  for (const key of [...plans.slice(first), ...plans.slice(0, first)]) {
+    if (world.now().getTime() - started > 40_000) { await world.store.set(NEXT, key); return; }
+    try { await checkPlan(appCaller(world), key.slice('plan:'.length)); } catch (error) { console.error(`${key} could not be checked`, error); }
   }
+  if (from) await world.store.remove([NEXT]);
 }

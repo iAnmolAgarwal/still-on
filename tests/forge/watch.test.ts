@@ -48,6 +48,49 @@ describe('noticing in the background', () => {
   });
 });
 
+describe('the daily check', () => {
+  const late = (l: Awaited<ReturnType<typeof launch>>) => [...l.jira.issues.values()].filter((i) => i.comments.some((c) => JSON.stringify(c.body).includes('noticed'))).map((i) => i.key).sort();
+
+  it('gets to every late task, three a day, also when the first ones stay late', async () => {
+    const l = await launch();
+    l.clock.now = Date.parse('2027-01-18T09:00:00Z');
+    await daily(app(l));
+    expect(late(l)).toHaveLength(3);
+    l.clock.now += 86_400_000;
+    await daily(app(l));
+    expect(late(l)).toEqual(['KET-1', 'KET-2', 'KET-3', 'KET-4', 'KET-5']);
+  });
+
+  it('tells people the next day when Jira did not take the comment', async () => {
+    const l = await launch();
+    l.jira.get('KET-1').due = '2027-01-08';
+    l.jira.fail((r) => r.path.endsWith('/comment'), { status: 400 }, 1);
+    await daily(app(l));
+    expect(late(l)).toEqual([]);
+    await daily(app(l));
+    expect(late(l)).toEqual(['KET-1']);
+  });
+
+  it('goes on the next day where it ran out of time, so every plan gets its turn', async () => {
+    const l = await launch();
+    for (let i = 0; i < 11; i++) await ok('createPlan', l.as('boss'), { title: `Plan ${i}`, date: '2027-01-15' });
+    const plans = [...l.store.data.keys()].filter((k) => k.startsWith('plan:'));
+    const seen: string[][] = [];
+    for (let night = 0; night < 4; night++) {
+      const world = app(l);
+      const { store } = world;
+      const read: string[] = [];
+      // Every request takes two seconds, so one night is not enough for twelve plans.
+      await daily({ ...world, http: (r) => { l.clock.now += 2000; return world.http(r); }, store: { get: (k) => { if (k.startsWith('plan:')) read.push(k); return store.get(k); }, getMany: (k) => store.getMany(k), set: (k, v) => store.set(k, v), claim: (k, v) => store.claim(k, v), remove: (k) => store.remove(k), list: (p) => store.list(p) } });
+      seen.push(read);
+      if (new Set(seen.flat()).size === plans.length) break;
+    }
+    expect(seen[0]!.length).toBeLessThan(plans.length);
+    expect(new Set(seen.flat())).toEqual(new Set(plans));
+    expect(new Set(seen.flat()).size).toBe(seen.flat().length);
+  });
+});
+
 describe('the label on a task', () => {
   const at = (key: string) => ({ issue: { key }, project: { key: 'KET' } });
   it('shows a question, then that it is agreed, without asking Jira anything', async () => {
