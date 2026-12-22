@@ -120,6 +120,14 @@ describe('noticing a slip', () => {
     expect(result).toMatchObject({ without: { daysLate: 2 } });
   });
 
+  it('counts all the days when a task that was moved is late again', async () => {
+    const l = await launch();
+    l.jira.get('KET-1').due = '2027-01-07';
+    l.clock.now = Date.parse('2027-01-13T09:00:00Z');
+    // Agreed for the 6th, moved to the 7th, still open on the 13th: five working days, not one.
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed.find((s) => s.task === 'KET-1')).toMatchObject({ days: 5, reason: expect.stringContaining('due on 2027-01-07') });
+  });
+
   it('takes an earlier date as the new agreed one', async () => {
     const l = await launch();
     l.jira.get('KET-5').due = '2027-01-11';

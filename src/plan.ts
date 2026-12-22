@@ -272,14 +272,15 @@ export function notice(view: View): Slip[] {
     const now = datesOf(task);
     if (!now || task.skipped || task.status === 'done') continue;
     const before = agreed[task.key];
-    if (before && now.end > before.end) {
-      const days = workdays(calendar, before.end, now.end);
-      if (days > 0) { slips.push({ task: task.key, days, reason: `Its end date in Jira moved from ${before.end} to ${now.end}.` }); continue; }
-    }
-    const lateStart = task.status === 'todo' && now.start < view.today ? workdays(calendar, now.start, view.today) : 0;
-    const overdue = now.end < view.today ? workdays(calendar, now.end, view.today) : 0;
-    if (lateStart >= overdue && lateStart > 0) slips.push({ task: task.key, days: lateStart, reason: `It should have started on ${now.start} and hasn't.` });
-    else if (overdue > 0) slips.push({ task: task.key, days: overdue, reason: `It was due on ${now.end} and isn't done.` });
+    const moved = before && now.end > before.end ? workdays(calendar, before.end, now.end) : 0;
+    // A task that was moved is planned with its agreed dates, so all of its lateness counts from those.
+    const planned = moved ? before! : now;
+    const lateStart = task.status === 'todo' && now.start < view.today ? workdays(calendar, planned.start, view.today) : 0;
+    const overdue = now.end < view.today ? workdays(calendar, planned.end, view.today) : 0;
+    const days = Math.max(moved, lateStart, overdue);
+    if (!days) continue;
+    const reason = days === moved ? `Its end date in Jira moved from ${before!.end} to ${now.end}.` : days === lateStart ? `It should have started on ${now.start} and hasn't.` : `It was due on ${now.end} and isn't done.`;
+    slips.push({ task: task.key, days, reason });
   }
   return slips.sort((a, b) => b.days - a.days || a.task.localeCompare(b.task));
 }
