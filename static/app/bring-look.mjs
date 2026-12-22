@@ -30,6 +30,29 @@ const WIRING = [
     find: 'const waiting = q ? q.option.ask.filter((p) => q.repair.toAsk.includes(p)) : [],',
     put: 'const open = q ? q.option.ask.filter((p) => q.repair.toAsk.includes(p)) : [], waiting = open.length ? open : q?.option.ask.includes(me) ? [me] : [],',
   },
+  // How it would be done and what it takes stand under every question, in the panel and in both windows.
+  { file: 'dash/AnswerForm.tsx', find: "import { inTitles, type Names } from '../words';", put: "import { costs, howElse, inTitles, type Names } from '../words';" },
+  { file: 'dash/AnswerForm.tsx', find: "const who = names.person(person), id = useId();", put: "const who = names.person(person), id = useId(), how = howElse(option, names);" },
+  { file: 'dash/AnswerForm.tsx', find: "`Send ${who}’s answer`}</button></form>}\n", put: "`Send ${who}’s answer`}</button></form>}\n      <dl>{how && <><dt>How</dt><dd>{curly(how)}.</dd></>}<dt>What it takes</dt><dd>{curly(costs([option], names))}</dd></dl>\n" },
+  { file: 'dash/TaskPanel.tsx', find: "    <dl>{how && <><dt>How</dt><dd>{curly(how)}.</dd></>}<dt>What it takes</dt><dd>{curly(costs([q.option], names))}</dd></dl>\n", put: '', done: 'own={mine} />\n    {part}' },
+  { file: 'dash/TaskPanel.tsx', find: ', how = howElse(q.option, names);', put: ';', done: 'q.repair.schedule);\n' },
+  { file: 'dash/TaskPanel.tsx', find: "import { costs, howElse, inTitles,", put: 'import { inTitles,' },
+  { file: 'words.ts', why: 'Whole sentences.', find: "`${names.currency ? 'Costs' : 'Extra cost:'} ${price(money, names.currency)}.`", put: "`It costs ${price(money, names.currency)}${names.currency ? '' : ' extra'}.`" },
+  { file: 'words.ts', find: "|| 'Costs nothing extra.'", put: "|| 'It costs nothing extra.'" },
+  // "2 days" stays on one line in the question.
+  { file: 'dash/say.ts', find: 'export const digits = ', put: "export const together = (s: string) => s.replace(/(\\d) (?=(?:working )?days?\\b)/g, '$1\\u00a0');\nexport const digits = " },
+  { file: 'dash/TaskPanel.tsx', find: "import { curly, daysOf, digits, everybody, everyone, requestOf } from './say';", put: "import { curly, daysOf, digits, everybody, everyone, requestOf, together } from './say';" },
+  { file: 'dash/TaskPanel.tsx', find: '<h1>{curly(digits(`${ask.say} ${ask.key}`))}</h1>', put: '<h1>{together(curly(digits(`${ask.say} ${ask.key}`)))}</h1>' },
+  { file: 'dash/TaskPanel.tsx', find: '`Thank you. That helps by ${daysOf(option.change.days)}.`', put: 'together(`Thank you. That helps by ${daysOf(option.change.days)}.`)' },
+  { file: 'dash/Demo.tsx', find: "import { curly, digits } from './say';", put: "import { curly, digits, together } from './say';" },
+  { file: 'dash/Demo.tsx', find: 'label={curly(digits(`${ask.say} ${ask.key}`))}', put: 'label={together(curly(digits(`${ask.say} ${ask.key}`)))}' },
+  // An agreed plan blocks every other question until it is saved or dropped, so the agreed step has to offer both.
+  {
+    file: 'dash/Dashboard.tsx', find: 'Save to Jira{arrow}</Button><p>You can undo it for 7 days.</p></>;',
+    put: 'Save to Jira{arrow}</Button><p>{sure ? <>Do you want to drop this plan? You’ll lose everyone’s answers. <Button kind="link" off={busy} onClick={() => void drop()}>Drop it</Button> <Button kind="link" onClick={() => setSure(false)}>Keep it</Button></> : <>You can undo it for 7 days. <Button kind="link" onClick={() => setSure(true)}>Drop this plan</Button></>}</p></>;',
+  },
+  { file: 'dash/Dashboard.tsx', find: "passes?.('after'); setRescue(d.rescue); setRow(null);", put: "passes?.('after'); setRescue(d.rescue); setRow(null); setSure(false);" },
+  { file: 'dash/Dashboard.tsx', find: 'setSlip(rescue.slip); setRescue(null); setSure(false);', put: 'setSlip(rescue.slip); setRescue(null); setEdits([]); setSure(false);' },
   // Every late task counts, not only the one on screen. The app's own calculation counts them all, and Jira often has several.
   { file: 'dash/Dashboard.tsx', find: 'const [{ plan, incomplete }, setRead] = useState(open),', put: 'const [{ plan, incomplete, noticed }, setRead] = useState(open),' },
   { file: 'dash/Dashboard.tsx', find: 'solve({ plan, slips: [rescue.slip],', put: 'solve({ plan, slips: withOthers(rescue.slip, noticed),' },

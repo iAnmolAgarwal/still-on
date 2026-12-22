@@ -14,6 +14,7 @@ export const dayMonth = (d: string) => `${parts(d).date} ${parts(d).month}`;
 export const workingDays = (n: number) => `${n} working ${n === 1 ? 'day' : 'days'}`;
 export const daysOf = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`;
 /** The shared texts write small numbers as words. Here they are digits that stay with their word, except inside a title. */
+export const together = (s: string) => s.replace(/(\d) (?=(?:working )?days?\b)/g, '$1\u00a0');
 export const digits = (s: string) => s.split(/(“[^”]*”)/).map((part, i) => (i % 2 ? part : part.replace(/\b([a-z]+) (?=(?:working )?days?\b)/gi, (all, w: string) => (DIGIT.has(w.toLowerCase()) ? `${DIGIT.get(w.toLowerCase())}\u00a0` : w === 'a' ? 'a\u00a0' : all)))).join('');
 const DIGIT = new Map(Array.from({ length: 12 }, (_, i) => [count(i + 1), String(i + 1)]));
 export const bare = (task: string) => curly(task.replace(/^“|”$/g, ''));

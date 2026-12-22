@@ -3,10 +3,10 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Answer, Api, Option, PersonId } from '../core';
 import type { World } from '../preview/memory';
 import { question } from '../story';
-import { costs, howElse, inTitles, namesOf, shortDay } from '../words';
+import { inTitles, namesOf, shortDay } from '../words';
 import { AnswerForm } from './AnswerForm';
 import type { Status } from './model';
-import { curly, daysOf, digits, everybody, everyone, requestOf } from './say';
+import { curly, daysOf, digits, everybody, everyone, requestOf, together } from './say';
 import { Button, Face, Logo, Sign } from './ui';
 
 type Task = Api['readTask']['reply'];
@@ -27,7 +27,7 @@ export function TaskPanel({ world, task, me }: { world: Pick<World, 'call'>; tas
   if (sent) {
     const { answer, option } = sent, status: Status = answer.verdict === 'yes' ? 'yes' : answer.verdict === 'counter' ? 'if' : 'idle';
     return frame(title, <><Block status={status} title={answer.person === me ? 'Your answer' : `${names.person(answer.person)}’s answer`} size={answer.verdict === 'no' ? undefined : size(option)} says={answer.verdict === 'yes' ? 'The answer is yes' : answer.verdict === 'no' ? 'The answer is no' : 'Yes, with a condition'} />
-      <h1 role="status">{answer.verdict === 'yes' && option.change.kind === 'shorten' ? `Thank you. That helps by ${daysOf(option.change.days)}.` : 'Thank you. The others can see your answer now.'}</h1><p>You don’t have to do anything else for now. Dates in Jira change only after {everybody(q?.rescue ?? null)} says yes.</p><Button kind="line" onClick={() => { setSent(null); void load(); }}>Done</Button></>);
+      <h1 role="status">{answer.verdict === 'yes' && option.change.kind === 'shorten' ? together(`Thank you. That helps by ${daysOf(option.change.days)}.`) : 'Thank you. The others can see your answer now.'}</h1><p>You don’t have to do anything else for now. Dates in Jira change only after {everybody(q?.rescue ?? null)} says yes.</p><Button kind="line" onClick={() => { setSent(null); void load(); }}>Done</Button></>);
   }
   const open = q ? q.option.ask.filter((p) => q.repair.toAsk.includes(p)) : [], waiting = open.length ? open : q?.option.ask.includes(me) ? [me] : [], person = waiting.find((p) => p === me) ?? waiting.find((p) => p.startsWith('demo:'));
   const own = plan.tasks.find((t) => t.id === task), part = data.incomplete && <p className="said">{curly(data.incomplete)}</p>;
@@ -42,16 +42,15 @@ export function TaskPanel({ world, task, me }: { world: Pick<World, 'call'>; tas
     if (r.ok) { setProblem(null); setSent({ answer, option: q.option }); } else { setProblem(curly(inTitles(r.problem.text, names))); await load(); }
     setBusy(false);
   }
-  const ask = question(q.option, person, plan, names, q.repair.schedule), how = howElse(q.option, names);
+  const ask = question(q.option, person, plan, names, q.repair.schedule);
   const by = names.person(q.rescue.startedBy), starter = q.rescue.startedBy !== person && !/^(some|no)(one|body)$/i.test(by) ? by : null;
   const mine = person === me, who = names.person(person);
   return frame(title, <>
     <Block status="waiting" title={mine ? 'Your answer' : `${who}’s answer`} size={size(q.option)} says="No answer yet" />
     {mine && starter && <p>{starter} needs your answer to make {shortDay(plan.goal.date, plan.today)}.</p>}
-    <h1>{curly(digits(`${ask.say} ${ask.key}`))}</h1>
+    <h1>{together(curly(digits(`${ask.say} ${ask.key}`)))}</h1>
     {!mine && <p className="as"><b>Demo only</b>{who} is made up, so you can answer here.</p>}
     <AnswerForm key={q.option.id} plan={plan} rescue={q.rescue} option={q.option} person={person} names={names} busy={busy} problem={problem} send={(a) => void send(a)} own={mine} />
-    <dl>{how && <><dt>How</dt><dd>{curly(how)}.</dd></>}<dt>What it takes</dt><dd>{curly(costs([q.option], names))}</dd></dl>
     {part}
     <p className="foot">Dates in Jira change only after {everybody(q?.rescue ?? null)} says yes.</p></>);
 }

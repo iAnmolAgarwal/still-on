@@ -96,7 +96,7 @@ export function costs(options: Option[], names: Names): string {
   const gone = [...new Set(options.map((o) => lost(o, names)).filter(Boolean))];
   const mixed = gone.some((g) => /, | and |;/.test(g));
   return [
-    money ? `${names.currency ? 'Costs' : 'Extra cost:'} ${price(money, names.currency)}.` : '',
+    money ? `It costs ${price(money, names.currency)}${names.currency ? '' : ' extra'}.` : '',
     gone.length ? `You give up ${mixed && gone.length > 1 ? gone.join('; ') : list(gone, 9)}.` : '',
-  ].filter(Boolean).join(' ') || 'Costs nothing extra.';
+  ].filter(Boolean).join(' ') || 'It costs nothing extra.';
 }

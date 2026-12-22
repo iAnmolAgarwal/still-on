@@ -4,7 +4,7 @@ import { question } from '../story';
 import type { Names } from '../words';
 import type { Row } from './model';
 import { AnswerForm } from './AnswerForm';
-import { curly, digits } from './say';
+import { curly, digits, together } from './say';
 import { Button, Sheet } from './ui';
 
 export function DemoStrip({ open, names, pick }: { open: Row[]; names: Names; pick: (r: Row) => void }) {
@@ -15,7 +15,7 @@ export function DemoStrip({ open, names, pick }: { open: Row[]; names: Names; pi
 export function AnswerFor({ plan, rescue, row, names, busy, problem, send, close }: { plan: Plan; rescue: Rescue; row: Row; names: Names; busy: boolean; problem: string | null; send: (a: Answer) => void; close: () => void }) {
   const { option } = row.ask, ask = question(option, row.person, plan, names, rescue.chosen!.schedule);
   return (
-    <Sheet label={curly(digits(`${ask.say} ${ask.key}`))} close={close} end="Close without answering">
+    <Sheet label={together(curly(digits(`${ask.say} ${ask.key}`)))} close={close} end="Close without answering">
       <AnswerForm plan={plan} rescue={rescue} option={option} person={row.person} names={names} busy={busy} problem={problem} send={send} />
       <p className="as"><b>Demo only</b>This is the question {names.person(row.person)} gets in Jira.</p>
     </Sheet>

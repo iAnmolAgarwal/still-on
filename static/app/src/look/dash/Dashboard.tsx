@@ -72,7 +72,7 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
   }
   const write = (o: Offered) => asking && act(world.call('recordOption', { task: asking.task, change: { kind: 'shorten', task: asking.task, days: o.days }, hurt: o.hurt, loses: o.loses, ...(o.money === undefined ? {} : { money: o.money }) }), (made) => { setWriting(false); setIdea(null); setOffers([...offers, { id: made.id, who: asking.person ? names.person(asking.person) : 'Somebody', days: o.days }]); });
   const ask = () => repair && act(world.call('startRescue', { plan: plan.id, slip, repair: repair.id }), (d) => { setUndone(false); setRescue(d.rescue); });
-  const answer = (a: Answer) => { if (!rescue) return; passes?.('before'); void act(world.call('answer', { rescue: rescue.id, version: rescue.version, answer: a }), (d) => { passes?.('after'); setRescue(d.rescue); setRow(null); }); };
+  const answer = (a: Answer) => { if (!rescue) return; passes?.('before'); void act(world.call('answer', { rescue: rescue.id, version: rescue.version, answer: a }), (d) => { passes?.('after'); setRescue(d.rescue); setRow(null); setSure(false); }); };
   const now = rescue && { rescue: rescue.id, version: rescue.version };
   const remind = () => now && act(world.call('remind', now), (d) => setRescue(d));
   const save = () => now && act(world.call('save', now), (d) => { setEdits(d.edits); setRescue(d.rescue); setSaid(d.note ? curly(inTitles(d.note, names)) : null); });
@@ -81,7 +81,7 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
   const drop = () => now && act(world.call('drop', now), async () => {
     const nos = rescue.answers.filter((a) => a.verdict === 'no').map((a) => a.option), gone = rescue.options.filter((o) => nos.includes(o.id) && offers.some((x) => x.id === o.id));
     for (const o of gone) await world.call('forgetOption', { task: o.change.task, option: o.id });
-    setRefused([...refused, ...gone.map((o) => o.change.task)]); setOffers(offers.filter((x) => !gone.some((o) => o.id === x.id))); setSlip(rescue.slip); setRescue(null); setSure(false);
+    setRefused([...refused, ...gone.map((o) => o.change.task)]); setOffers(offers.filter((x) => !gone.some((o) => o.id === x.id))); setSlip(rescue.slip); setRescue(null); setEdits([]); setSure(false);
   });
 
   const again = rescue ? remindFrom(rescue) : 0, tooSoon = Date.now() < again, skipped = changes.filter((e) => e.skipped);
@@ -97,7 +97,7 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
     if (stage === 'choosing') return <><h3>{ideas.length ? 'Ask somebody else.' : 'Choose another plan.'}</h3><p>With the answers so far, no plan makes your date.{ideas.length > 0 && ' Go back and choose another question.'}</p><Button kind="main" off={busy} onClick={() => void drop()}>Go back to the plans{arrow}</Button></>;
     if (stage === 'agreed') return <><h3>Save {changes.length} {changes.length === 1 ? 'change' : 'changes'} to Jira.</h3>
       <p>{skipped.length > 0 && `${list(skipped.map((e) => `“${e.title}”`))} will be skipped, and `}{changes.length - skipped.length}{skipped.length ? ' other' : ''} {changes.length - skipped.length === 1 ? 'task gets' : 'tasks get'} new dates. Until you save, your team still sees the old ones.</p>
-      <Button kind="main" off={busy || !edits.length} onClick={() => void save()}>Save to Jira{arrow}</Button><p>You can undo it for 7 days.</p></>;
+      <Button kind="main" off={busy || !edits.length} onClick={() => void save()}>Save to Jira{arrow}</Button><p>{sure ? <>Do you want to drop this plan? You’ll lose everyone’s answers. <Button kind="link" off={busy} onClick={() => void drop()}>Drop it</Button> <Button kind="link" onClick={() => setSure(false)}>Keep it</Button></> : <>You can undo it for 7 days. <Button kind="link" onClick={() => setSure(true)}>Drop this plan</Button></>}</p></>;
     if (saved) return <><h3>You’re done.</h3><p>Your team can see the new dates in Jira. {rescue.record?.pageUrl && visit && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</p>
       {/* The sentence itself says when saving again can help. */ said && <p className="said" role="status">{said} {/Save again/.test(said) && <Button kind="link" off={busy} onClick={() => void save()}>Save again</Button>}</p>}
       <Button kind="ghost" off={busy} onClick={() => void undo()}>Undo in Jira</Button></>;

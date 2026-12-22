@@ -2,12 +2,12 @@
 import { useId, useState } from 'react';
 import type { Answer, Option, PersonId, Plan, Rescue } from '../core';
 import { conditions, reason } from '../story';
-import { inTitles, type Names } from '../words';
+import { costs, howElse, inTitles, type Names } from '../words';
 import { curly, digits } from './say';
 import { Button } from './ui';
 
 export function AnswerForm({ plan, rescue, option, person, names, busy, problem, send, own }: { plan: Plan; rescue: Rescue; option: Option; person: PersonId; names: Names; busy: boolean; problem: string | null; send: (a: Answer) => void; /** The person answers for themselves. */ own?: boolean }) {
-  const who = names.person(person), id = useId();
+  const who = names.person(person), id = useId(), how = howElse(option, names);
   const [pick, choose] = useState<'if' | 'no' | null>(null), [text, setText] = useState(''), [missing, setMissing] = useState(false);
   const list = conditions(option, rescue, plan, [rescue.slip], names), c = option.change;
   const fewer = c.kind === 'shorten' ? Array.from({ length: c.days - 1 }, (_, i) => c.days - 1 - i) : [];
@@ -30,5 +30,6 @@ export function AnswerForm({ plan, rescue, option, person, names, busy, problem,
         {pick === 'if' ? <><label htmlFor={`${id}w`}>{own ? 'What do you need for a yes?' : `What does ${who} need for a yes?`}</label><select id={`${id}w`} value={what} onChange={(e) => setWhat(e.target.value)}>{list.map((x) => <option key={x.id} value={x.id}>{curly(x.text)}</option>)}{fewer.map((n) => <option key={n} value={`days:${n}`}>It is only {n} {n === 1 ? 'day' : 'days'} sooner</option>)}</select></>
           : <><label htmlFor={`${id}t`}>What stands in the way?</label><input id={`${id}t`} value={text} aria-invalid={missing || undefined} aria-describedby={`${id}m`} onChange={(e) => { setText(e.target.value); setMissing(false); }} />{missing && <p id={`${id}m`} role="alert">Please write a few words, so the others know why.</p>}</>}
         <button type="submit" className="btn main">{own ? 'Send your answer' : `Send ${who}’s answer`}</button></form>}
+      <dl>{how && <><dt>How</dt><dd>{curly(how)}.</dd></>}<dt>What it takes</dt><dd>{curly(costs([option], names))}</dd></dl>
   </>);
 }
