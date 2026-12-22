@@ -40,7 +40,8 @@ export interface World {
 export interface Caller {
   world: World;
   person: PersonId;
-  via: 'page' | 'ai';
+  /** 'background' is nobody: it sees what the app sees, tells people nothing about it, and changes nothing. */
+  via: 'page' | 'ai' | 'background';
   projectKey: string | null;
   issueKey: TaskId | null;
   /** Calls to Jira stop being retried after this moment, so an answer always gets back in time. */

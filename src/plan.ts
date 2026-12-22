@@ -55,27 +55,29 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   const byApp = new Map<TaskId, Seen>();
   const byPerson = new Map<TaskId, Seen>();
   const keep = (into: Map<TaskId, Seen>, tasks: Seen[]) => tasks.forEach((t) => into.set(t.key, t));
+  const nobody = caller.via === 'background';
+  // Also those that Jira didn't give, because they are hidden or gone. Asking again gives the same.
+  const tried = new Set<TaskId>();
   const load = async (keys: Iterable<TaskId>) => {
-    const all = [...new Set(keys)];
-    const [asApp, asPerson] = await Promise.all([
-      fetchTasks(caller, 'app', all.filter((k) => !byApp.has(k))),
-      fetchTasks(caller, 'user', all.filter((k) => !byPerson.has(k))),
-    ]);
+    const all = [...new Set(keys)].filter((k) => !tried.has(k));
+    all.forEach((k) => tried.add(k));
+    const [asApp, asPerson] = await Promise.all([fetchTasks(caller, 'app', all), nobody ? [] : fetchTasks(caller, 'user', all)]);
     keep(byApp, asApp);
     keep(byPerson, asPerson);
   };
 
-  const permissions = myPermissions(caller, record.project, ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'DELETE_ISSUES', 'LINK_ISSUES']);
+  const permissions = nobody ? Promise.resolve(new Set<Permission>()) : myPermissions(caller, record.project, ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'DELETE_ISSUES', 'LINK_ISSUES']);
   const [may, asPerson, asApp] = await Promise.all([
     permissions,
     // People can be asked about a task of theirs without being able to open the plan's project.
-    record.jql ? searchTasks(caller, 'user', record.jql, MOST_TASKS).catch(async (error) => { if (error instanceof JiraRefused && !error.busy && !(await permissions).has('BROWSE_PROJECTS')) return NOTHING; throw error; }) : NOTHING,
+    record.jql && !nobody ? searchTasks(caller, 'user', record.jql, MOST_TASKS).catch(async (error) => { if (error instanceof JiraRefused && !error.busy && !(await permissions).has('BROWSE_PROJECTS')) return NOTHING; throw error; }) : NOTHING,
     // The app also finds what a security level hides from this person. Not for a search somebody wrote: "is the
-    // picture incomplete" would then answer any question about tasks they may not see.
+    // picture incomplete" would then answer any question about tasks they may not see. In the background such a
+    // plan is checked with the tasks that people found when they opened it.
     record.jql === wholeProject(record.project) ? unlessRefused(searchTasks(caller, 'app', record.jql, MOST_TASKS), () => NOTHING) : NOTHING,
     load([...record.own, ...record.elsewhere]),
   ]);
-  const inside = may.has('BROWSE_PROJECTS');
+  const inside = nobody || may.has('BROWSE_PROJECTS');
   if (insideOnly && !inside) throw noPlan();
   const found = { tasks: [...asPerson.tasks, ...asApp.tasks], more: asPerson.more || asApp.more };
   if (found.more) throw stop('too-big', `This plan's search finds more than ${MOST_TASKS} tasks. Make the search narrower, for example by leaving out finished work.`);
@@ -87,15 +89,14 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   if (owners.length && !record.sample) {
     // Whoever can't open this project doesn't see its tasks anyway, so for them it need not be named.
     const search = (as: 'user' | 'app') => unlessRefused(searchTasks(caller, as, elsewhereJql(owners, today, record.project), MOST_TASKS), () => searchTasks(caller, as, elsewhereJql(owners, today, null), MOST_TASKS));
-    const [asPerson, asApp] = await Promise.all([search('user'), search('app')]);
+    const [asPerson, asApp] = await Promise.all([nobody ? NOTHING : search('user'), search('app')]);
     // Leaving one out could give somebody two things to do at once without a word.
     if (asPerson.more || asApp.more) throw stop('too-big', `The people in this plan have more than ${MOST_TASKS} open tasks in other projects, too many to check that nobody gets two things at once. Make the plan's search narrower, so it covers fewer people.`);
     [...asPerson.tasks, ...asApp.tasks].forEach((t) => elsewhere.add(t.key));
     await load(elsewhere);
   }
   for (let round = 0; round < CHAIN_ROUNDS; round++) {
-    const known = (k: TaskId) => byApp.has(k) || byPerson.has(k);
-    const next = [...new Set([...byApp.values(), ...byPerson.values()].flatMap((t) => t.blockers.map((b) => b.key)))].filter((k) => !known(k));
+    const next = [...new Set([...byApp.values(), ...byPerson.values()].flatMap((t) => t.blockers.map((b) => b.key)))].filter((k) => !tried.has(k));
     if (!next.length) break;
     if (byApp.size + next.length > MOST_TASKS * 2) throw stop('too-big', 'This plan is connected to too many tasks to calculate. Choose one task as the goal, so Still On only follows what leads to it.');
     await load(next);
@@ -107,8 +108,8 @@ export async function look(caller: Caller, record: PlanRecord, rescue: RescueRec
   asIfPutBack(tasks, underWay(rescue));
   const view: View = {
     record, rescue, tasks, today, may,
-    visible: new Set(byPerson.keys()),
-    incomplete: [...tasks.keys()].some((k) => !byPerson.has(k)),
+    visible: new Set((nobody ? byApp : byPerson).keys()),
+    incomplete: !nobody && [...tasks.keys()].some((k) => !byPerson.has(k)),
     inside,
   };
   if (!inside) return view;

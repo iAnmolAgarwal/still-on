@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { daysMissed } from '../../src/engine';
 import { panelStatus } from '../../src/panel';
 import { daily, onIssueChange } from '../../src/watch';
+import { START } from './fake';
 import { allAgree, asking, launch, ok } from './launch';
 
 const moved = (key: string, field = 'duedate') => ({ issue: { key, fields: { project: { key: key.split('-')[0] } } }, changelog: { items: [{ field, fieldId: field, from: 'a', to: 'b' }] } });
@@ -37,6 +38,38 @@ describe('noticing in the background', () => {
     expect(l.jira.comments('PUB-1')).toEqual([]);
     // Whoever opens the plan does see it.
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toMatchObject([{ task: 'PUB-1' }]);
+  });
+
+  it("does not run a search somebody wrote with the app's eyes, which would tell them about hidden tasks", async () => {
+    const l = await launch(({ jira }) => {
+      jira.project('HR', { name: 'People', hiddenFrom: new Set(['dan']) });
+      jira.task('HR-1', { summary: 'Prepare layoffs', assignee: 'zoe', start: '2027-01-11', due: '2027-01-12' });
+      for (const key of ['KET-2', 'HR-1']) jira.get(key).labels = ['mine'];
+    });
+    const plan = await ok('createPlan', l.as('dan'), { title: 'Mine', date: '2027-01-15', jql: 'labels = "mine" AND statusCategory != Done' });
+    const before = await ok('readPlan', l.as('dan'), { plan: plan.id });
+    expect(before.incomplete).toBeUndefined();
+    l.jira.get('KET-2').due = '2027-01-13';
+    await onIssueChange(app(l), moved('KET-2'));
+    await daily(app(l));
+    expect((await l.store.get<{ own: string[] }>(`plan:${plan.id}`))!.own).toEqual(['KET-2']);
+    expect((await ok('readPlan', l.as('dan'), { plan: plan.id })).incomplete).toBeUndefined();
+  });
+
+  it('asks Jira nothing about changes that can not make this plan late', async () => {
+    const l = await launch();
+    const small = await ok('createPlan', l.as('boss'), { title: 'Brochures', date: '2027-01-12', jql: 'key in (KET-2)' });
+    await l.store.set('plans:KET', [small.id]);
+    l.jira.get('KET-5').due = '2027-01-19';
+    const asked = async (event: object) => { const n = l.jira.log.length; await onIssueChange(app(l), event); return l.jira.log.length - n; };
+    expect(await asked(moved('KET-5'))).toBe(0);
+    expect(await asked(moved('KET-2', 'customfield_12345'))).toBe(0);
+    expect(await asked(moved('KET-2', 'summary'))).toBe(0);
+    expect(await asked(moved('KET-2', START))).toBeGreaterThan(0);
+    expect(await asked(moved('KET-2'))).toBeGreaterThan(0);
+    // Two months after the date there is nothing left to save.
+    l.clock.now += 60 * 86_400_000;
+    expect(await asked(moved('KET-2'))).toBe(0);
   });
 
   it('does not blame a task whose delay changes nothing for the date', async () => {
@@ -115,7 +148,8 @@ describe('the daily check', () => {
     }
     expect(seen[0]!.length).toBeLessThan(plans.length);
     expect(new Set(seen.flat())).toEqual(new Set(plans));
-    expect(new Set(seen.flat()).size).toBe(seen.flat().length);
+    // Nobody gets a second turn before everybody had one.
+    expect(new Set(seen.flat().slice(0, plans.length)).size).toBe(plans.length);
   });
 });
 

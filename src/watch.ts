@@ -1,10 +1,10 @@
 /** Notices slips while nobody has Still On open, and says so once on the late task. */
 import type { Slip, TaskId } from '../core/types';
 import { daysMissed, PlanError } from './engine';
-import { ask } from './jira';
-import { look, notice, toPlan } from './plan';
+import { ask, findFields } from './jira';
+import { look, notice, toPlan, wholeProject } from './plan';
 import { path, type Caller, type World } from './ports';
-import { plansIn, plansWatching, readCurrent, readPlanRecord } from './records';
+import { plansIn, readCurrent, readPlanRecord } from './records';
 import { JiraRefused, Stop } from './trouble';
 import { daysText, doc, longDay, longDays, say } from './words';
 
@@ -14,18 +14,20 @@ const MOST_TRIES = 10;
 const NEXT = 'daily-next';
 
 /** Nobody is signed in when Jira sends an event, so everything is read as the app. */
-export function appCaller(world: World, projectKey: string | null = null): Caller {
-  return { world: { ...world, http: (request) => world.http({ ...request, as: 'app' }) }, person: 'plan-b', via: 'page', projectKey, issueKey: null, deadline: world.now().getTime() + 15_000 };
-}
+const background = (world: World, projectKey: string | null, once: Caller['once']): Caller =>
+  ({ world: { ...world, http: (request) => world.http({ ...request, as: 'app' }) }, person: 'plan-b', via: 'background', projectKey, issueKey: null, deadline: world.now().getTime() + 15_000, once });
 
 /** Checks one plan. With `only`, just that task is reported, because the event was about it. */
 export async function checkPlan(caller: Caller, id: string, only?: TaskId): Promise<TaskId[]> {
   const { store } = caller.world;
-  const record = await readPlanRecord(store, id);
+  const [record, rescue] = await Promise.all([readPlanRecord(store, id), readCurrent(store, id)]);
   if (!record) return [];
-  const rescue = await readCurrent(store, id);
   // People are already dealing with it, or Still On is changing the dates itself.
   if (rescue && ['choosing', 'asking', 'agreed'].includes(rescue.stage) || (rescue && rescue.busy)) return [];
+  // A new task can be part of a plan about the whole project. Any other plan names its tasks.
+  if (only && record.jql !== wholeProject(record.project) && !record.own.includes(only) && !record.elsewhere.includes(only)) return [];
+  // Nobody can still make a date that passed weeks ago.
+  if (Date.parse(record.date) < caller.world.now().getTime() - 30 * 86_400_000) return [];
   try {
     const view = await look(caller, record);
     const all = notice(view);
@@ -63,16 +65,20 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
   }
 }
 
-/** Only dates and status can make a task late. */
+/** Only its dates can make a task late. */
 export async function onIssueChange(world: World, event: any): Promise<TaskId[]> {
   const items: any[] = event?.changelog?.items ?? [];
   const { key, fields } = event?.issue ?? {};
   const project = fields?.project?.key ?? key?.replace(/-\d+$/, '');
-  if (!key || !items.some((i) => i.fieldId === 'duedate' || i.field === 'duedate' || /date/i.test(i.field ?? ''))) return [];
-  const caller = appCaller(world, project);
-  const [watching, living] = await Promise.all([world.store.get<string[]>(plansWatching(project)), world.store.get<string[]>(plansIn(project))]);
+  // Jira has plenty of other date fields, and people change them all the time.
+  const due = (i: any) => i.fieldId === 'duedate' || i.field === 'duedate';
+  if (!key || !items.some((i) => due(i) || String(i.fieldId).startsWith('customfield_'))) return [];
+  const caller = background(world, project, new Map());
+  // Only plans of this project: a task in another one is never commented on.
+  const [plans, { start }] = await Promise.all([world.store.get<string[]>(plansIn(project)), findFields(caller)]);
+  if (!items.some((i) => due(i) || start.includes(i.fieldId))) return [];
   const told: TaskId[] = [];
-  for (const id of new Set([...(watching ?? []), ...(living ?? [])])) told.push(...(await checkPlan(caller, id, key)));
+  for (const id of plans ?? []) told.push(...(await checkPlan(caller, id, key)));
   return told;
 }
 
@@ -82,10 +88,11 @@ export async function daily(world: World): Promise<void> {
   const plans = (await world.store.list('plan:')).sort();
   // Where yesterday ran out of time. That plan may be gone by now, so the next one after it will do.
   const from = await world.store.get<string>(NEXT);
+  const once: Caller['once'] = new Map();
   const first = from ? Math.max(0, plans.findIndex((k) => k >= from)) : 0;
   for (const key of [...plans.slice(first), ...plans.slice(0, first)]) {
     if (world.now().getTime() - started > 40_000) { await world.store.set(NEXT, key); return; }
-    try { await checkPlan(appCaller(world), key.slice('plan:'.length)); } catch (error) { console.error(`${key} could not be checked`, error); }
+    try { await checkPlan(background(world, null, once), key.slice('plan:'.length)); } catch (error) { console.error(`${key} could not be checked`, error); }
   }
   if (from) await world.store.remove([NEXT]);
 }
