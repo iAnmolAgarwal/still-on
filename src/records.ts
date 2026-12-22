@@ -1,0 +1,112 @@
+import type { Rescue } from '../core/api';
+import type { Calendar, Day, Goal, Option, Person, PersonId, TaskId } from '../core/types';
+import type { Store } from './ports';
+
+/** What Still On remembers about a plan. Dates, owners and links stay in Jira and are read fresh every time. */
+export interface PlanRecord {
+  id: string;
+  title: string;
+  date: Day;
+  /** Key of the Jira project the plan lives in. Seeing this project is what lets a person open the plan. */
+  project: string;
+  projectName: string;
+  /** Finds the plan's own tasks. Null for the sample, whose tasks are listed. */
+  jql: string | null;
+  goalTask: TaskId | null;
+  /** Tasks of this plan, as last seen by somebody who opened it. */
+  own: TaskId[];
+  /** Work of the same people in other places, kept so it is never double-booked. */
+  elsewhere: TaskId[];
+  /** Fixed for the sample; worked out from the dates otherwise. */
+  needs: TaskId[] | null;
+  protects: Goal[];
+  /** Dates as last agreed. A task whose end is later than this in Jira has slipped. */
+  agreed: Record<TaskId, { start: Day; end: Day }>;
+  calendar: Calendar;
+  /** 'Today' means the same day for everybody who looks at the plan. */
+  timeZone: string;
+  /** Made-up people. Real ones come from Jira. */
+  people: Person[];
+  sample: boolean;
+  createdBy: PersonId;
+}
+
+/** Task facts a rescue was calculated from. When one changes in Jira, agreements about it no longer hold. */
+export interface Fact { start: Day | null; end: Day | null; owner: PersonId | null; status: string; skipped: boolean; blockers: string }
+
+export interface TaskEdit { task: TaskId; field: 'start' | 'end' | 'owner' | 'skip' | 'link'; from: string | null; to: string | null }
+
+export interface RescueRecord extends Omit<Rescue, 'log'> {
+  /** `tasks` says what an entry is about, so it can be kept from people who may not see those tasks. */
+  log: { at: string; who: PersonId | 'plan-b'; text: string; tasks?: TaskId[] }[];
+  facts: Record<TaskId, Fact>;
+  /** Options whose question is already on the task. */
+  asked: string[];
+  /** Written by a save. What undo puts back. */
+  edits: TaskEdit[];
+  /** Left behind by a save that failed and could not be fully put back. */
+  owed: TaskEdit[];
+  /** Tasks that already have the comment about the save. */
+  told: TaskId[];
+  /**
+   * Set while Jira is being written, together with what is being written. It is stored as a version of its own
+   * before the first write, so nobody can answer meanwhile and a save that died can be picked up again.
+   */
+  busy?: { what: 'save' | 'undo'; at: number };
+  /** The version the last save or undo was asked with, so a repeated request is recognised and not done twice. */
+  askedWith?: number;
+}
+
+export const planKey = (id: string) => `plan:${id}`;
+const rescueKey = (id: string, version: number) => `rescue:${id}:${version}`;
+const headKey = (id: string) => `rescue-head:${id}`;
+const activeKey = (plan: string) => `active:${plan}`;
+const optionsKey = (task: TaskId) => `options:${task}`;
+/** Plans that live in a project, and plans that look at any task of a project. */
+export const plansIn = (project: string) => `plans:${project}`;
+export const plansWatching = (project: string) => `watching:${project}`;
+
+export async function addTo(store: Store, key: string, value: string) {
+  const list = (await store.get<string[]>(key)) ?? [];
+  if (!list.includes(value)) await store.set(key, [...list, value]);
+}
+export async function takeFrom(store: Store, key: string, value: string) {
+  const list = (await store.get<string[]>(key)) ?? [];
+  if (list.includes(value)) await store.set(key, list.filter((v) => v !== value));
+}
+
+export const readPlanRecord = (store: Store, id: string) => store.get<PlanRecord>(planKey(id));
+export const writePlanRecord = (store: Store, record: PlanRecord) => store.set(planKey(record.id), record);
+
+/**
+ * A rescue is a chain of numbered versions. Writing version n+1 fails if somebody already did,
+ * which is what stops two people from overwriting each other. The head only says where to start looking.
+ */
+export async function readRescue(store: Store, id: string): Promise<RescueRecord | undefined> {
+  let version = (await store.get<number>(headKey(id))) ?? 1;
+  let latest = await store.get<RescueRecord>(rescueKey(id, version));
+  while (latest) {
+    const next = await store.get<RescueRecord>(rescueKey(id, version + 1));
+    if (!next) break;
+    latest = next;
+    version += 1;
+  }
+  return latest;
+}
+/** Writes the next version. False when somebody else already wrote it. */
+export async function writeRescue(store: Store, record: RescueRecord): Promise<boolean> {
+  if (!(await store.claim(rescueKey(record.id, record.version), record))) return false;
+  await store.set(headKey(record.id), record.version);
+  if (record.version > 2) await store.remove([rescueKey(record.id, record.version - 2)]);
+  return true;
+}
+
+export const readActive = (store: Store, plan: string) => store.get<string>(activeKey(plan));
+export const setActive = (store: Store, plan: string, rescue: string) => store.set(activeKey(plan), rescue);
+export const claimActive = (store: Store, plan: string, rescue: string) => store.claim(activeKey(plan), rescue);
+export const clearActive = (store: Store, plan: string) => store.remove([activeKey(plan)]);
+
+export const readOptions = async (store: Store, tasks: TaskId[]): Promise<Option[]> =>
+  [...(await store.getMany<Option[]>(tasks.map(optionsKey))).values()].flat();
+export const writeOptions = (store: Store, task: TaskId, options: Option[]) =>
+  options.length ? store.set(optionsKey(task), options) : store.remove([optionsKey(task)]);
