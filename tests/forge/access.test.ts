@@ -218,3 +218,40 @@ describe('people outside the project', () => {
     expect((await now(l, 'dan')).record!.pageUrl).toBeUndefined();
   });
 });
+
+describe('without the right to edit', () => {
+  const looking = async () => launch(({ jira }) => { jira.projects.get('KET')!.cant.set('dan', new Set(['EDIT_ISSUES'])); });
+
+  it('nobody can save, not even by accident after something changed', async () => {
+    const l = await looking();
+    const rescue = await allAgree(l, await asking(l));
+    l.jira.get('KET-2').start = '2027-01-08';
+    const writes = l.jira.writes().length;
+    expect(await problem('save', l.as('dan'), { rescue: rescue.id, version: rescue.version })).toMatchObject({ code: 'not-allowed' });
+    expect(await now(l)).toMatchObject({ version: rescue.version, stage: 'agreed' });
+    expect(l.jira.writes()).toHaveLength(writes);
+  });
+
+  it('nobody can undo, not even when there is nothing left to put back', async () => {
+    const l = await looking();
+    const rescue = await allAgree(l, await asking(l));
+    const { rescue: saved } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    const undo = { rescue: saved.id, version: saved.version };
+    expect(await problem('undo', l.as('dan'), undo)).toMatchObject({ code: 'not-allowed' });
+    l.jira.get('KET-1').due = '2027-01-11';
+    l.jira.get('KET-2').start = '2027-01-08';
+    const writes = l.jira.writes().length;
+    expect(await problem('undo', l.as('dan'), undo)).toMatchObject({ code: 'not-allowed' });
+    expect(await now(l)).toMatchObject({ version: saved.version, stage: 'saved' });
+    expect(l.jira.writes()).toHaveLength(writes);
+  });
+
+  it('a missing right on one task is said before anything is undone', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    const { rescue: saved } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    l.jira.projects.get('KET')!.cant.set('dan', new Set(['SCHEDULE_ISSUES']));
+    expect((await problem('undo', l.as('dan'), { rescue: saved.id, version: saved.version })).text).toContain('change the due date of KET-1');
+    expect(await now(l)).toMatchObject({ version: saved.version });
+  });
+});

@@ -12,7 +12,7 @@ const readNow = async (caller: Caller, edits: TaskEdit[]) =>
 const conflictOf = (edit: TaskEdit, now: string | null | undefined): Conflict => ({ task: edit.task, field: edit.field, expected: edit.from, now: now ?? null });
 
 /** Says who can't make which change, before anything is written. */
-export async function checkPermissions(caller: Caller, edits: TaskEdit[], tasks: Map<TaskId, Seen>) {
+export async function checkPermissions(caller: Caller, edits: TaskEdit[], tasks: Map<TaskId, Seen>, done: 'saved' | 'undone' = 'saved') {
   const need = new Map<Permission, Seen[]>();
   const add = (permission: Permission, key: TaskId) => {
     const task = tasks.get(key);
@@ -27,7 +27,7 @@ export async function checkPermissions(caller: Caller, edits: TaskEdit[], tasks:
   if (!missing.length) return;
   const words = { EDIT_ISSUES: 'edit', SCHEDULE_ISSUES: 'change the due date of', ASSIGN_ISSUES: 'reassign', LINK_ISSUES: 'change the links of' } as Record<Permission, string>;
   const list = missing.map((m) => `${words[m.permission]} ${m.tasks.map((t) => t.key).join(', ')}`).join('; ');
-  throw stop('not-allowed', `Nothing was saved. In Jira you aren't allowed to ${list}. Somebody who is can save this instead.`);
+  throw stop('not-allowed', `Nothing was ${done}. In Jira you aren't allowed to ${list}. Somebody who is can do this instead.`);
 }
 
 async function writeTask(caller: Caller, task: Seen, edits: TaskEdit[]) {
@@ -142,7 +142,7 @@ export async function undoAll(caller: Caller, edits: TaskEdit[]): Promise<Confli
   const now = await readNow(caller, edits);
   const back = edits.map(flip);
   const state = back.map((e) => ({ e, v: valueNow(now.get(e.task), e) }));
-  await checkPermissions(caller, state.filter(({ e, v }) => v === e.from).map(({ e }) => e), now);
+  await checkPermissions(caller, state.filter(({ e, v }) => v === e.from).map(({ e }) => e), now, 'undone');
   await send(caller, state.filter(({ e, v }) => v === e.from).map(({ e }) => e), now);
   return state.filter(({ e, v }) => v !== e.from && v !== e.to).map(({ e, v }) => conflictOf(e, v));
 }

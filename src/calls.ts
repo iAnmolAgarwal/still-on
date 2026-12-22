@@ -12,7 +12,7 @@ import { same } from './same';
 import { addSample, removeSample } from './sample';
 import {
   addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
-  writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
+  valueNow, writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
 import { agreedHere, allSlips, askedOptions, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, questionOn, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
@@ -426,6 +426,8 @@ const save: Handler<'save'> = async (caller, asked) => {
     throw stop('bad-input', record.chosen ? `Not everybody has agreed yet. Still to answer: ${show.repair(record.chosen).toAsk.map((p) => names.person(p)).join(', ')}.` : 'There is no agreed plan to save.');
   }
   if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to save.`);
+  // Even a save that ends in a refusal can drop answers and ask people again.
+  if (!view.may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to save this.');
 
   const plan = toPlan(view);
   // A save that died has to be finished however large it is. A new one has to leave room first.
@@ -550,6 +552,9 @@ const undo: Handler<'undo'> = async (caller, asked) => {
   if (record.stage !== 'saved') throw stop('bad-input', 'There is nothing to undo, because nothing was saved.');
   if (record.record?.undoUntil && at > record.record.undoUntil) throw stop('bad-input', `Undo was possible until ${record.record.undoUntil.slice(0, 10)}. Change the dates in Jira instead.`);
   if (view.incomplete) throw stop('not-allowed', `${INCOMPLETE} Somebody who can see all of it has to undo this.`);
+  if (!view.may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to undo this.');
+  // Said before anything is written down. What somebody changed since stays, so it needs no permission.
+  await checkPermissions(caller, record.edits.filter((e) => valueNow(view.tasks.get(e.task), e) === e.to), view.tasks, 'undone');
   const mine = await advance(caller, view, { ...record, busy: { what: 'undo', at: world.now().getTime() } }, true);
   const { busy: _, ...rest } = mine;
   let conflicts: Conflict[];
