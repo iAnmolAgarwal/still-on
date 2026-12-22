@@ -200,6 +200,26 @@ describe('what a person may not see', () => {
   });
 });
 
+describe('two people at the same time', () => {
+  it('does not write an old picture over what a save just agreed or left behind', async () => {
+    const l = await launch();
+    const slow = l.as('dan');
+    const { http } = slow.world;
+    const key = `plan:${l.plan}`;
+    const agreed = { start: '2027-01-04', end: '2027-01-08' };
+    const owed = [{ task: 'KET-2', field: 'start', from: '2027-01-07', to: '2027-01-11' }];
+    l.jira.task('KET-6', { assignee: 'dan', due: '2027-01-13' });
+    let first = true;
+    // While Dan's page is still reading Jira, somebody else's save finishes.
+    slow.world = { ...slow.world, http: async (r) => { if (first) { first = false; const now = (await l.store.get<any>(key))!; await l.store.set(key, { ...now, agreed: { ...now.agreed, 'KET-1': agreed }, owed }); } return http(r); } };
+    await ok('readPlan', slow, { plan: l.plan });
+    const after = (await l.store.get<any>(key))!;
+    expect(after.own).toContain('KET-6');
+    expect(after.agreed['KET-1']).toEqual(agreed);
+    expect(after.owed).toEqual(owed);
+  });
+});
+
 describe('when Jira has a bad day', () => {
   it('waits as long as Jira asks, then goes on', async () => {
     const l = await launch();

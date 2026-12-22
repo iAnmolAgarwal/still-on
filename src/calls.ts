@@ -6,7 +6,7 @@ import { PlanError, suggestions, solve } from './engine';
 import { hider, INCOMPLETE, tasksIn } from './hide';
 import { ask, fetchTasks, few, lacking, myPermissions, searchTasks, type Seen } from './jira';
 import { recordPage } from './page';
-import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, wholeProject, type View } from './plan';
+import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, watchProjects, wholeProject, type View } from './plan';
 import { path, type Caller } from './ports';
 import { same } from './same';
 import { addSample, removeSample } from './sample';
@@ -145,7 +145,7 @@ const createPlan: Handler<'createPlan'> = async (caller, asked) => {
   if (!plan.goal.needs.length) throw stop('bad-input', picked ? 'None of the tasks you chose is open and has a date. Give them due dates first.' : 'None of the tasks found has a due date on or before that date, so there is nothing to watch over. Give the tasks due dates, or pick a later date.');
   await writePlanRecord(store, view.record);
   await addTo(store, plansIn(key), record.id);
-  await addTo(store, plansWatching(key), record.id);
+  await watchProjects(caller, view);
   return shownPlan(view);
 };
 const shownPlan = (view: View): Plan => hider(view, []).plan(toPlan(view));

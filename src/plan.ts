@@ -152,10 +152,24 @@ async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: Ta
   }
   const next = { ...record, own: own.sort(), elsewhere: elsewhere.sort(), agreed, owed };
   if (same(next, { ...record, owed: record.owed ?? [] })) return;
-  const projects = new Set([...own, ...elsewhere].map((k) => view.tasks.get(k)!.projectKey));
-  await writePlanRecord(caller.world.store, next);
-  for (const project of projects) await addTo(caller.world.store, plansWatching(project), record.id);
   view.record = next;
+  // Reading Jira takes a while. What a save or another reader stored meanwhile is newer than what this one started from.
+  const latest = await readPlanRecord(caller.world.store, record.id);
+  // Not stored yet, or removed meanwhile.
+  if (!latest) return;
+  const added = (now: TaskId[], before: TaskId[], mine: TaskId[]) => [...new Set([...mine, ...now.filter((k) => !before.includes(k))])].sort();
+  const theirs = Object.entries(latest.agreed).filter(([k, dates]) => !same(dates, record.agreed[k]));
+  view.record = {
+    ...latest, own: added(latest.own, record.own, next.own), elsewhere: added(latest.elsewhere, record.elsewhere, next.elsewhere),
+    agreed: { ...agreed, ...Object.fromEntries(theirs) }, owed: same(latest.owed ?? [], record.owed ?? []) ? owed : latest.owed ?? [],
+  };
+  await writePlanRecord(caller.world.store, view.record);
+  await watchProjects(caller, view);
+}
+/** So that a changed task in any of these projects leads to this plan. */
+export async function watchProjects(caller: Caller, view: View) {
+  const projects = new Set([...view.record.own, ...view.record.elsewhere].flatMap((k) => view.tasks.get(k)?.projectKey ?? []));
+  for (const project of projects) await addTo(caller.world.store, plansWatching(project), view.record.id);
 }
 
 /** The same words whether the plan doesn't exist or is hidden, so nobody learns which. */
