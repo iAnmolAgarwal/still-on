@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { handle } from '../../src/calls';
 import type { Site } from './fake';
 import { allAgree, ok, problem, say } from './launch';
 import { site } from './fake';
@@ -16,6 +17,16 @@ async function add(s: Site, launch?: string) {
 }
 async function remove(s: Site) {
   for (let i = 0; i < 30; i++) if ((await ok('removeSample', s.as('boss'), {})).left === 0) return;
+  throw new Error('never finished');
+}
+
+/** Presses remove until it is finished, and returns what the last reply says is still there. */
+async function removed(s: Site): Promise<string> {
+  for (let i = 0; i < 30; i++) {
+    const reply = await handle('removeSample', s.as('boss'), {});
+    if (!reply.ok) return reply.problem.text;
+    if (reply.data.left === 0) return '';
+  }
   throw new Error('never finished');
 }
 
@@ -102,12 +113,54 @@ describe('the sample launch', () => {
     expect((await ok('setup', s.as('boss'), {})).plans.map((p) => p.id)).toEqual([plan]);
   });
 
-  it('finds what a lost reply already made instead of making it twice', async () => {
-    const s = empty();
-    s.jira.fail((r) => r.path.endsWith('/issue/bulk'), { status: 0 }, 1, true);
+  it('remembers its tasks as soon as Jira has made them, so a failure right after that makes nothing twice', async () => {
+    const s = empty({ startField: false, dueField: false });
+    s.jira.fail((r) => r.method === 'PUT', { status: 429, retryAfter: '60' }, 1);
     await problem('addSample', s.as('boss'), { projectKey: 'KET' });
     await add(s);
     expect(new Set([...s.jira.issues.values()].map((i) => i.properties['still-on'].part)).size).toBe(s.jira.issues.size);
+    expect([...s.jira.issues.values()].every((i) => i.start && i.due)).toBe(true);
+    await remove(s);
+    expect(s.jira.issues.size).toBe(0);
+  });
+
+  it('makes nothing twice when the button is pressed twice and the first press fails halfway', async () => {
+    const s = empty({ startField: false, dueField: false });
+    s.jira.fail((r) => r.method === 'PUT', { status: 429, retryAfter: '60' }, 1);
+    await Promise.all([1, 2, 3].map(() => handle('addSample', s.as('boss'), { projectKey: 'KET' })));
+    await add(s);
+    expect(new Set([...s.jira.issues.values()].map((i) => i.properties['still-on'].part)).size).toBe(s.jira.issues.size);
+    await remove(s);
+    expect(s.jira.issues.size).toBe(0);
+  });
+
+  it('never deletes a task it did not record itself, whatever is written on it, and names it', async () => {
+    const s = empty();
+    await add(s);
+    // Somebody copied a sample task and works with the copy. Its label and its hidden mark are the same.
+    const [first] = s.jira.issues.values();
+    const copy = s.jira.task('KET-500', { summary: 'Real work', properties: structuredClone(first!.properties) });
+    copy.labels = [...first!.labels];
+    const why = await removed(s);
+    expect([...s.jira.issues.keys()]).toEqual(['KET-500']);
+    expect(why).toContain('except KET-500');
+    expect(why).toContain("Still On can't be sure that it made it");
+    expect((await ok('setup', s.as('boss'), {})).plans).toEqual([]);
+  });
+
+  it('leaves tasks alone that Jira made although the reply got lost, and names them when the sample is removed', async () => {
+    const s = empty();
+    s.jira.fail((r) => r.path.endsWith('/issue/bulk'), { status: 0 }, 1, true);
+    await problem('addSample', s.as('boss'), { projectKey: 'KET' });
+    const lost = [...s.jira.issues.keys()];
+    expect(lost).toHaveLength(10);
+    const before = s.jira.snapshot();
+    const { plan } = await add(s);
+    expect(s.jira.snapshot().slice(0, 10)).toEqual(before);
+    expect((await ok('readPlan', s.as('boss'), { plan })).plan.tasks.some((t) => lost.includes(t.id))).toBe(false);
+    const why = await removed(s);
+    expect([...s.jira.issues.keys()]).toEqual(lost);
+    for (const key of lost) expect(why).toContain(key);
   });
 
   it('goes on after a rate limit in the middle', async () => {
@@ -165,9 +218,7 @@ describe('the sample launch', () => {
     await add(s);
     const [first] = s.jira.issues.keys();
     s.jira.get(first!).subtasks = true;
-    let why = '';
-    for (let i = 0; i < 10 && !why; i++) { const r = await import('../../src/calls').then((m) => m.handle('removeSample', s.as('boss'), {})); if (!r.ok) why = r.problem.text; }
-    expect(why).toContain(first);
+    expect(await removed(s)).toContain(first);
     expect(s.jira.issues.size).toBe(1);
   });
 

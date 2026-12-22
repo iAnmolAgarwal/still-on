@@ -58,7 +58,7 @@ The plan is read twice: as the person and as the app. Hidden tasks count in the 
 2. Open any project where you may create tasks, then **Still On** in its navigation.
 3. Add the sample launch. It makes 28 tasks in the open project in a few short steps. Its people are made up, so no accounts are created and one person can play every role.
 4. Say that "Print the boxes" is four days late, pick a repair, answer for each person, save, look at the tasks in Jira, undo.
-5. Remove the sample. Only tasks the sample made are deleted. A decision page in Confluence stays, because the app has no permission to delete pages.
+5. Remove the sample. Only tasks that were recorded when the sample made them are deleted. Copies, and tasks from a call that died before it could record them, stay and are named. A decision page in Confluence stays, because the app has no permission to delete pages.
 
 The sample goes into the open project because creating a project needs the "Manage Jira global settings" permission at install and a Jira admin afterwards.
 

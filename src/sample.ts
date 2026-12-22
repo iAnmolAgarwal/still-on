@@ -105,12 +105,15 @@ export async function addSample(caller: Caller, projectKey: unknown, launch?: un
     const name = `sample:${state.id}:${state.done}`;
     const mine = await turn(caller, name);
     if (!mine) break;
-    if ((await store.get<State>(stateKey(projectKey)))?.removing !== undefined) break;
+    // Another call may have gone on, or failed after it had made some of the tasks. What it recorded counts.
+    const latest: State | undefined = await store.get<State>(stateKey(projectKey));
+    if (!latest || latest.removing || latest.done !== state.done) break;
+    state = latest;
     try {
-      state = { ...(await doStep(caller, state, steps[state.done]!, all, sample, !mine.endsWith(':0'))), done: state.done + 1 };
+      state = { ...(await doStep(caller, state, steps[state.done]!, all, sample)), done: state.done + 1 };
       await store.set(stateKey(projectKey), state);
     } catch (error) {
-      // The next call may go ahead at once, but knows that this one can have done part of the work.
+      // The next call may go ahead at once.
       await store.set(mine, 0);
       throw explain(error, 'make the sample tasks');
     }
@@ -119,10 +122,10 @@ export async function addSample(caller: Caller, projectKey: unknown, launch?: un
   return progress(state);
 }
 
-async function doStep(caller: Caller, state: State, step: Step, all: Piece[], sample: Sample, again: boolean): Promise<State> {
+async function doStep(caller: Caller, state: State, step: Step, all: Piece[], sample: Sample): Promise<State> {
   const range = <T>(list: T[]) => list.slice(step.from, step.from + step.count);
   switch (step.kind) {
-    case 'tasks': return { ...state, keys: { ...state.keys, ...(await makeTasks(caller, state, range(all), again)) } };
+    case 'tasks': return { ...state, keys: await makeTasks(caller, state, range(all)) };
     case 'links': {
       const type = await blockType(caller).catch((error) => { throw error instanceof JiraRefused && !error.busy ? stop('bad-input', 'Links between tasks are switched off in this Jira. A Jira admin can switch them on under System, Issue linking.') : error; });
       await few(range(linksOf(all)), (l) => link(caller, 'user', type, state.keys[l.blocker]!, state.keys[l.blocked]!));
@@ -133,20 +136,19 @@ async function doStep(caller: Caller, state: State, step: Step, all: Piece[], sa
   }
 }
 
-async function makeTasks(caller: Caller, state: State, wanted: Piece[], again: boolean): Promise<Record<string, TaskId>> {
-  const keys: Record<string, TaskId> = {};
-  if (again) {
-    // The call before this one died. What it managed to make carries our mark, so it is found instead of made twice.
-    // The search index needs a moment to know about them.
-    await caller.world.sleep(3000);
-    const { tasks } = await searchTasks(caller, 'user', `project = "${state.project}" AND created >= -1d ORDER BY created DESC`, 300);
-    for (const t of tasks) if (t.mark.sample === state.id && t.mark.part) keys[t.mark.part] = t.key;
-  }
+/** Returns the keys of all tasks made so far. They are stored as soon as Jira names them: only a recorded task is ever changed or deleted. */
+async function makeTasks(caller: Caller, state: State, wanted: Piece[]): Promise<Record<string, TaskId>> {
+  let { keys } = state;
   const { type, has } = await taskType(caller, state.project);
   const { start } = await findFields(caller);
   const startField = start.find((f) => has.has(f)) ?? start[0];
   const missing = wanted.filter((p) => !keys[p.part]);
-  if (missing.length) Object.assign(keys, await create(caller, state.project, type, has, startField, missing));
+  if (missing.length) {
+    const made = await create(caller, state.project, type, has, startField, missing);
+    keys = { ...keys, ...made.keys };
+    await caller.world.store.set(stateKey(state.project), { ...state, keys });
+    if (made.refused) throw made.refused;
+  }
   // Fields that aren't on the project's create screen can still be set afterwards.
   const late = (p: Piece) => ({ ...(has.has('duedate') ? {} : { duedate: p.end }), ...(startField && !has.has(startField) ? { [startField]: p.start } : {}) });
   await few(wanted.filter((p) => Object.keys(late(p)).length), async (p) => {
@@ -159,7 +161,7 @@ async function makeTasks(caller: Caller, state: State, wanted: Piece[], again: b
   return keys;
 }
 
-async function create(caller: Caller, project: string, type: string, has: Set<string>, startField: string | undefined, missing: Piece[]): Promise<Record<string, TaskId>> {
+async function create(caller: Caller, project: string, type: string, has: Set<string>, startField: string | undefined, missing: Piece[]): Promise<{ keys: Record<string, TaskId>; refused: JiraRefused | null }> {
   const keys: Record<string, TaskId> = {};
   const reply = await ask(caller, 'user', 'POST', path`/rest/api/3/issue/bulk`, {
     issueUpdates: missing.map((p) => ({
@@ -177,8 +179,7 @@ async function create(caller: Caller, project: string, type: string, has: Set<st
   const made = [...(reply.issues ?? [])];
   missing.forEach((p, i) => { if (!failed.has(i)) keys[p.part] = made.shift().key; });
   const first = [...failed.values()][0];
-  if (first) throw new JiraRefused(400, first.errorMessages ?? [], first.errors ?? {});
-  return keys;
+  return { keys, refused: first ? new JiraRefused(400, first.errorMessages ?? [], first.errors ?? {}) : null };
 }
 
 /** A plain task type that can be created with nothing but a title. Projects can demand more, so this looks before it tries. */
@@ -235,7 +236,10 @@ async function makePlan(caller: Caller, state: State, sample: Sample) {
   await addTo(store, plansWatching(state.project), state.id);
 }
 
-/** Removes the sample of the open project: only tasks that carry its mark, and nothing somebody else made. */
+/**
+ * Removes the sample of the open project: only tasks that were recorded when they were made and still carry the mark.
+ * The mark alone proves nothing, because it goes along when somebody copies a task and anybody who can edit can write it.
+ */
 export async function removeSample(caller: Caller): Promise<{ removed: number; left: number }> {
   const { store, now } = caller.world;
   const project = caller.projectKey;
@@ -247,10 +251,7 @@ export async function removeSample(caller: Caller): Promise<{ removed: number; l
     await takeFrom(store, plansIn(project), state.id);
     await takeFrom(store, plansWatching(project), state.id);
   }
-  // Tasks from a step that died are not in the list yet, but they carry the mark.
-  const { tasks: recent } = await searchTasks(caller, 'user', `project = "${project}" AND labels = "${SAMPLE_LABEL}"`, 200);
-  const listed = await fetchTasks(caller, 'user', Object.values(state.keys));
-  const ours = [...new Map([...recent, ...listed].map((t) => [t.key, t])).values()].filter((t) => t.mark.sample === state.id);
+  const ours = (await fetchTasks(caller, 'user', Object.values(state.keys))).filter((t) => t.mark.sample === state.id);
   const kept: Seen[] = [];
   let removed = 0;
   for (let i = 0; i < ours.length && now().getTime() < caller.deadline - 6000; i += 5) {
@@ -264,11 +265,21 @@ export async function removeSample(caller: Caller): Promise<{ removed: number; l
   }
   const left = ours.length - removed - kept.length;
   if (left > 0) return { removed, left };
+  // The search can still list what was just deleted, so what it finds is read once more.
+  const { tasks: labelled } = await searchTasks(caller, 'user', `project = "${project}" AND labels = "${SAMPLE_LABEL}"`, 200);
+  const unsure = (await fetchTasks(caller, 'user', labelled.map((t) => t.key))).filter((t) => !kept.some((k) => k.key === t.key));
   const rescue = await readActive(store, state.id);
   await few(Object.values(state.keys), (task) => writeOptions(store, task, []));
   if (rescue) await store.remove(await store.list(`rescue:${rescue}:`).then((keys) => [...keys, `rescue-head:${rescue}`]));
   await clearActive(store, state.id);
   await store.remove([planKey(state.id), stateKey(project)]);
-  if (kept.length) throw stop('bad-input', `The sample is gone, except ${kept.map((t) => t.key).join(', ')}: somebody added subtasks there, and Still On only deletes what it made. Delete ${kept.length === 1 ? 'it' : 'them'} in Jira if you don't need ${kept.length === 1 ? 'it' : 'them'}.`);
+  if (kept.length || unsure.length) {
+    const one = kept.length + unsure.length === 1;
+    const reasons = [
+      ...(kept.length ? [`Somebody added subtasks to ${kept.map((t) => t.key).join(', ')}.`] : []),
+      ...(unsure.length ? [`${unsure.map((t) => t.key).join(', ')} ${unsure.length === 1 ? "has the sample label, but Still On can't be sure that it made it" : "have the sample label, but Still On can't be sure that it made them"}.`] : []),
+    ];
+    throw stop('bad-input', `The sample is gone, except ${[...kept, ...unsure].map((t) => t.key).join(', ')}. ${reasons.join(' ')} Delete ${one ? 'it' : 'them'} in Jira if you don't need ${one ? 'it' : 'them'}.`);
+  }
   return { removed, left: 0 };
 }
