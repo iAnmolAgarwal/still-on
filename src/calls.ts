@@ -371,8 +371,9 @@ const answer: Handler<'answer'> = async (caller, asked) => {
 function compare(record: RescueRecord, view: View, plan: Plan) {
   const at = view.today;
   const conflicts: Conflict[] = changedTasks(record.facts, view).flatMap((key) => {
-    const before = record.facts[key]!;
+    const before = record.facts[key];
     const now = view.tasks.get(key);
+    if (!before) return [{ task: key, field: 'end' as const, expected: null, now: now?.end ?? now?.start ?? null }];
     const pairs: [Conflict['field'], string | null, string | null][] = [
       ['start', before.start, now?.start ?? null], ['end', before.end, now?.end ?? null], ['owner', before.owner, now?.owner ?? null],
       ['skip', before.skipped ? 'skipped' : null, now?.skipped ? 'skipped' : null], ['link', before.blockers || null, now?.blockers.map((b) => b.key).sort().join(' ') || null],

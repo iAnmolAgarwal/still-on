@@ -194,6 +194,30 @@ describe('when Jira changes after people agreed', () => {
     expect(why.latest!.slip.days).toBe(3);
   });
 
+  it('does not save when a new task breaks what was agreed, and calculates again', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    // It waits for the late design, takes until the day of the launch, and nobody has thought of it yet.
+    l.jira.task('KET-6', { summary: 'Translate brochures', assignee: 'dan', start: '2027-01-07', due: '2027-01-15', blockedBy: ['KET-1'] });
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(why).toMatchObject({ code: 'conflict', conflicts: [{ task: 'KET-6', field: 'end', expected: null, now: '2027-01-15' }], latest: { stage: 'choosing', chosen: null } });
+    if (why.code !== 'conflict') throw new Error();
+    expect(why.latest!.log.map((e) => e.text)).toContain('KET-6 "Translate brochures" is new in this plan: 2027-01-07 to 2027-01-15, Dan, to do.');
+    expect(l.jira.writes().filter((w) => w.method === 'PUT')).toEqual([]);
+  });
+
+  it('keeps the agreement when a new task changes nothing, and does not stop for finished work that turns up again', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    l.jira.task('KET-6', { summary: 'Old work', status: 'done', assignee: 'dan', start: '2026-12-07', due: '2026-12-15' });
+    expect((await ok('preview', l.as('boss'), { rescue: rescue.id })).conflicts).toEqual([]);
+    l.jira.task('KET-7', { summary: 'Buy cake', assignee: 'dan', start: '2027-01-14', due: '2027-01-14' });
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    if (why.code !== 'conflict') throw new Error(why.text);
+    expect(why.latest).toMatchObject({ stage: 'agreed', answers: [{ person: 'ben' }] });
+    expect((await ok('save', l.as('boss'), { rescue: rescue.id, version: why.latest!.version })).rescue.stage).toBe('saved');
+  });
+
   it('shows the difference without writing anything', async () => {
     const { l, rescue } = await agreed();
     l.jira.get('KET-3').assignee = 'dan';
