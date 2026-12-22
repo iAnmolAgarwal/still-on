@@ -50,18 +50,18 @@ export function changeIn(value: unknown, plan: Plan): Change {
     default: throw bad("Still On doesn't know that kind of change.");
   }
 }
-/** Everybody who carries the change has to be asked, whoever wrote it down. */
-export function whoToAsk(change: Change, plan: Plan, writer: string): string[] {
+/** Everybody who carries the change has to be asked, whoever wrote it down. `otherwise` is for a task nobody owns. */
+export function whoToAsk(change: Change, plan: Plan, otherwise: string[]): string[] {
   const owner = (id: string) => plan.tasks.find((t) => t.id === id)?.owner;
   const people = [owner(change.task), change.kind === 'handover' ? change.to : null, change.kind === 'overlap' ? owner(change.before) : null].filter((p): p is string => !!p);
-  return people.length ? [...new Set(people)] : [writer];
+  return people.length ? [...new Set(people)] : otherwise;
 }
 export function optionIn(value: unknown, plan: Plan, writer: string): Omit<Option, 'id' | 'source'> {
   if (!isObject(value)) throw bad('Say what could change.');
   const change = changeIn(value.change, plan);
   if (![1, 2, 3, 4, 5].includes(value.hurt as number)) throw bad('Say how much it hurts, from 1 (barely) to 5 (badly).');
   if (value.money !== undefined && (typeof value.money !== 'number' || !Number.isFinite(value.money) || value.money < 0)) throw bad('The cost has to be a number.');
-  return { change, ask: whoToAsk(change, plan, writer), hurt: value.hurt as Option['hurt'], loses: clean(value.loses), ...(value.money === undefined ? {} : { money: value.money as number }), ...(clean(value.how) ? { how: clean(value.how) } : {}), evidence: [] };
+  return { change, ask: whoToAsk(change, plan, [writer]), hurt: value.hurt as Option['hurt'], loses: clean(value.loses), ...(value.money === undefined ? {} : { money: value.money as number }), ...(clean(value.how) ? { how: clean(value.how) } : {}), evidence: [] };
 }
 
 /**

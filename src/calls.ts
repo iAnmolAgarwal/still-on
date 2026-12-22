@@ -14,9 +14,9 @@ import {
   addTo, clearActive, claimActive, flip, plansIn, plansWatching, readCurrent, readOptions, readRescue, setActive,
   writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
-import { agreements, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, recalculate, slipText, waitingFor } from './rescue';
+import { agreements, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
-import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn } from './valid';
+import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
 import { changeText, clean, daysText, doc, editText, mention, namesFrom, optionText, questionText, say } from './words';
 import { checkPermissions, conflictText, putBack, undoAll, writeAll } from './write';
 
@@ -38,7 +38,8 @@ async function optionsFor(caller: Caller, view: View, plan: Plan, slips: Slip[] 
     readHistory(caller, view),
   ]);
   const inPlan = new Set(plan.tasks.map((t) => t.id));
-  const usable = recorded.filter((o) => tasksIn(o.change).every((k) => inPlan.has(k)) && canOverlap(view, o.change));
+  // Tasks change hands. The one to ask is whoever has the task now, not whoever had it when this was written down.
+  const usable = recorded.filter((o) => tasksIn(o.change).every((k) => inPlan.has(k)) && canOverlap(view, o.change)).map((o) => ({ ...o, ask: whoToAsk(o.change, plan, o.ask) }));
   const found = inWords(view, () => suggestions(plan, slips, history, (k) => view.tasks.get(k)?.kinds ?? [], usable));
   return mergeOptions(usable, [...found, ...roomElsewhere(plan)]);
 }
@@ -243,20 +244,25 @@ async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, o
 
 const HOUR = 3_600_000;
 const remind: Handler<'remind'> = async (caller, asked) => {
-  const { record, view, show, checkVersion } = await openRescue(caller, asked.rescue, asked.version);
+  const { record: stored, view, show, checkVersion } = await openRescue(caller, asked.rescue, asked.version);
   checkVersion();
   if (!view.may.has('EDIT_ISSUES')) throw stop('not-allowed', 'You need permission to edit tasks in this project to remind people.');
-  if (record.stage !== 'asking') throw stop('bad-input', 'Nobody still has to answer.');
+  if (stored.stage !== 'asking') throw stop('bad-input', 'Nobody still has to answer.');
   const now = caller.world.now().getTime();
+  const plan = toPlan(view);
+  const record = inWords(view, () => upToDate(stored, view, plan, new Date(now).toISOString()));
+  if (record.stage !== 'asking') throw stop('bad-input', 'Something changed in Jira, so there is nobody to remind. Reload to see how it stands.');
   const wait = Math.ceil(((record.nudgedAt ?? 0) + HOUR - now) / 60_000);
   if (wait > 0) throw stop('bad-input', `Everybody was asked less than an hour ago. You can remind them again in ${wait} ${wait === 1 ? 'minute' : 'minutes'}.`);
-  const plan = toPlan(view);
   const names = namesFrom(plan);
   const waiting = waitingFor(record);
+  const open = everyOption(record).filter((o) => waiting.some((w) => w.option === o.id));
   const people = [...new Set(waiting.map((w) => names.person(w.person)))];
   // Written first, so two people pressing the button at once send one reminder.
-  const next = await advance(caller, view, { ...record, nudgedAt: now, log: [...record.log, { at: new Date(now).toISOString(), who: caller.person, text: `Reminded ${show.repair(record.chosen!).toAsk.map((p) => names.person(p)).join(', ') || `${people.length} people`}.` }] });
-  await postQuestions(caller, plan, next, everyOption(next).filter((o) => waiting.some((w) => w.option === o.id)), 'A reminder. ');
+  const next = await advance(caller, view, { ...record, asked: [...new Set([...record.asked, ...open.map((o) => o.id)])], nudgedAt: now, log: [...record.log, { at: new Date(now).toISOString(), who: caller.person, text: `Reminded ${show.repair(record.chosen!).toAsk.map((p) => names.person(p)).join(', ') || `${people.length} people`}.` }] });
+  const known = (o: Option) => record.asked.includes(o.id);
+  await postQuestions(caller, plan, next, open.filter(known), 'A reminder. ');
+  await postQuestions(caller, plan, next, open.filter((o) => !known(o)), '');
   return hider(view, everyOption(next)).rescue(next);
 };
 
@@ -302,7 +308,19 @@ async function advance(caller: Caller, view: View, record: RescueRecord): Promis
 const answer: Handler<'answer'> = async (caller, asked) => {
   const { record, view, busy, checkVersion } = await openRescue(caller, asked.rescue, asked.version, 'question');
   const plan = toPlan(view);
-  const every = everyOption(record);
+  const now = caller.world.now().toISOString();
+  const current = catchUp(record, view, plan, now);
+  const every = everyOption(current);
+  const asks = (options: Option[]) => options.find((o) => o.id === asked.answer?.option)?.ask;
+  if (asks(everyOption(record))?.includes(caller.person) && asks(every)?.includes(caller.person) === false) {
+    checkVersion();
+    if (!record.busy && ['asking', 'agreed', 'choosing'].includes(record.stage)) {
+      const { change } = every.find((o) => o.id === asked.answer.option)!;
+      const task = tasksIn(change).find((k) => record.facts[k]?.owner === caller.person) ?? change.task;
+      const next = await askPeople(caller, plan, await advance(caller, view, inWords(view, () => upToDate(record, view, plan, now))));
+      throw new Stop({ code: 'stale', text: `${task} has a new owner in Jira, so the question goes to them now. Here is how it stands.`, latest: hider(view, everyOption(next)).rescue(next) });
+    }
+  }
   const given = answerIn(asked.answer, every, plan, caller, plays(view));
   if (given.verdict === 'counter' && !canOverlap(view, given.offer.change)) throw stop('bad-input', THROUGH_SKIPPED);
   const at = given.at;
@@ -314,7 +332,6 @@ const answer: Handler<'answer'> = async (caller, asked) => {
   if (!['asking', 'agreed', 'choosing'].includes(record.stage)) throw stop('bad-input', 'This rescue is finished, so there is nothing left to answer.');
 
   const names = namesFrom(plan);
-  const current = catchUp(record, view, plan, at);
   const option = every.find((o) => o.id === given.option)!;
   const what = changeText(option.change, names);
   const text = { yes: `Yes: ${what}.`, no: `No: ${what}.${given.verdict === 'no' ? ` "${given.reason}"` : ''}`, counter: given.verdict === 'counter' ? `Instead of "${what}", offered: ${changeText(given.offer.change, names)}${given.offer.onlyWith ? `, but only if ${given.offer.onlyWith.map((id) => changeText(every.find((o) => o.id === id)!.change, names)).join(' and ')}` : ''}.${given.reason ? ` "${given.reason}"` : ''}` : '' }[given.verdict];

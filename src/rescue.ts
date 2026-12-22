@@ -6,6 +6,7 @@ import { factsOf, notice, type View } from './plan';
 import { agreement, solve } from './engine';
 import { tasksIn } from './hide';
 import { same } from './same';
+import { whoToAsk } from './valid';
 import { changeText, clean, daysText, namesFrom, optionText, type Names } from './words';
 
 /** The slip people are looking at, plus everything else that is late, so no lateness is left out of the sum. */
@@ -52,8 +53,16 @@ export function catchUp(record: RescueRecord, view: View, plan: Plan, at: string
     log.push({ at, who: 'plan-b', tasks: tasksIn(option.change), text: `${names.person(a.person)}'s yes no longer counts, because it was about a task that changed: ${changeText(option.change, names)}.` });
   }
   const gone = new Set(dropped.flatMap((a) => [a.option, ...(a.verdict === 'counter' ? [a.offer.id] : [])]));
+  // Whoever has the task now is the one to ask, not whoever had it when the option was written down.
+  const options = record.options.map((o) => {
+    const ask = tasksIn(o.change).some((k) => changed.has(k)) ? whoToAsk(o.change, plan, o.ask) : o.ask;
+    if (sameSet(ask, o.ask)) return o;
+    gone.add(o.id);
+    return { ...o, ask };
+  });
   return {
     ...record,
+    options,
     facts: factsOf(view),
     slip: moved && moved.days !== record.slip.days ? { ...moved, ...(record.slip.reason ? { reason: record.slip.reason } : {}) } : record.slip,
     answers: record.answers.filter((a) => !dropped.includes(a)),
@@ -78,6 +87,11 @@ export function recalculate(record: RescueRecord, view: View, plan: Plan, at: st
   }
   if (stage === 'agreed' && record.stage !== 'agreed') log.push({ at, who: 'plan-b', text: 'Everybody has agreed. Nothing in Jira changes until somebody saves.' });
   return { record: { ...record, chosen, stage, log }, result };
+}
+/** The rescue as it would stand if somebody touched it now: Jira's changes taken in, and calculated again if there were any. */
+export function upToDate(record: RescueRecord, view: View, plan: Plan, at: string): RescueRecord {
+  const current = catchUp(record, view, plan, at);
+  return current === record ? record : recalculate(current, view, plan, at).record;
 }
 const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
 

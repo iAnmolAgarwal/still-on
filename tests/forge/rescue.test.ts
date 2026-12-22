@@ -202,6 +202,59 @@ describe('when Jira changes after people agreed', () => {
   });
 });
 
+describe('when a task gets a new owner', () => {
+  it('asks the new owner about something the old one wrote down', async () => {
+    const l = await launch();
+    l.jira.get('KET-2').assignee = 'dan';
+    const rescue = await asking(l);
+    expect(rescue.chosen).toMatchObject({ options: [l.options.print.id], toAsk: ['dan'] });
+    expect(l.jira.comments('KET-2')[0]).toContain('"id":"dan"');
+    expect((await problem('answer', l.as('ben'), { rescue: rescue.id, version: rescue.version, answer: { option: l.options.print.id, person: 'ben', verdict: 'yes', at: '' } })).code).toBe('not-allowed');
+    expect((await say(l, rescue, 'dan', l.options.print.id, { verdict: 'yes' })).rescue.stage).toBe('agreed');
+  });
+
+  it('does not take the old owner\'s answer any more, and asks the new one', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    l.jira.get('KET-2').assignee = 'dan';
+    const why = await problem('answer', l.as('ben'), { rescue: rescue.id, version: rescue.version, answer: { option: l.options.print.id, person: 'ben', verdict: 'yes', at: '' } });
+    expect(why).toMatchObject({ code: 'stale', text: expect.stringContaining('KET-2 has a new owner'), latest: { stage: 'asking', answers: [], chosen: { toAsk: ['dan'] } } });
+    expect(l.jira.comments('KET-2')).toHaveLength(2);
+    expect(l.jira.comments('KET-2')[1]).toContain('"id":"dan"');
+    const { question } = await ok('readTask', l.as('dan'), { task: 'KET-2' });
+    expect((await say(l, question!.rescue, 'dan', l.options.print.id, { verdict: 'yes' })).rescue.stage).toBe('agreed');
+  });
+
+  it('takes the answer of a new owner who opens the task before anybody noticed', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    l.jira.get('KET-2').assignee = 'dan';
+    expect((await say(l, rescue, 'dan', l.options.print.id, { verdict: 'yes' })).rescue).toMatchObject({ stage: 'agreed', answers: [{ person: 'dan' }] });
+  });
+
+  it('does not save with the old owner\'s yes, and asks the new one', async () => {
+    const l = await launch();
+    const rescue = await allAgree(l, await asking(l));
+    l.jira.get('KET-2').assignee = 'dan';
+    const why = await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(why).toMatchObject({ code: 'conflict', latest: { stage: 'asking', answers: [], chosen: { toAsk: ['dan'] } } });
+    expect(l.jira.comments('KET-2').at(-1)).toContain('"id":"dan"');
+    expect(l.jira.writes().filter((w) => w.method === 'PUT')).toEqual([]);
+  });
+
+  it('reminds the new owner, not the old one', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    l.jira.get('KET-2').assignee = 'dan';
+    l.clock.now += 2 * 3_600_000;
+    expect(await ok('remind', l.as('boss'), { rescue: rescue.id, version: rescue.version })).toMatchObject({ chosen: { toAsk: ['dan'] } });
+    const last = l.jira.comments('KET-2').at(-1)!;
+    expect(last).toContain('"id":"dan"');
+    expect(last).not.toContain('"id":"ben"');
+    expect(l.jira.comments('KET-2')).toHaveLength(2);
+  });
+});
+
 describe('people who also work for another project', () => {
   const shared = () => launch(({ jira }) => {
     jira.project('FAIR', { name: 'Trade show' });
