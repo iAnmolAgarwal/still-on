@@ -12,8 +12,53 @@ export type Move =
 
 const NEVER = -1;
 
-/** What the options from a given position on could still do, if all were used at once. */
+/**
+ * Why a goal is late, for one set of changes: the only things that could change it. A set of options that touches none of them
+ * leaves the goal exactly as late, whatever else it does.
+ */
+export class Cause {
+  /** Being shorter, dropped or done by somebody else would help. */
+  readonly quicker: boolean[];
+  /** Somebody is busy with this task, so any change to it matters. */
+  readonly any: boolean[];
+  readonly link: boolean[];
+  /** Somebody takes over work here, so other handovers to the same person matter. */
+  readonly to: boolean[];
+  everything = false;
+  /** Tasks already followed by `blameFloor` and `blamePlace`. Both depend on the changes only, not on the dates. */
+  readonly floors = new Set<number>();
+  readonly places = new Set<number>();
+
+  constructor(m: Model) {
+    this.quicker = new Array<boolean>(m.tasks.length).fill(false);
+    this.any = new Array<boolean>(m.tasks.length).fill(false);
+    this.link = new Array<boolean>(m.linkCount).fill(false);
+    this.to = new Array<boolean>(m.people.length).fill(false);
+  }
+
+  touchedBy(v: Move): boolean {
+    if (this.everything || this.any[v.task]) return true;
+    switch (v.kind) {
+      case 'shorten': case 'skip': return this.quicker[v.task];
+      case 'handover': return this.quicker[v.task] || this.to[v.to];
+      case 'overlap': return this.link[v.link];
+      case 'later': return false;
+    }
+  }
+}
+
+/** What a group of options could do if all were used at once. */
 export interface Rest { cut: number[]; skip: boolean[]; to: number[][]; open: boolean[]; own: boolean[] }
+
+/**
+ * How much work a search may do. It counts tasks given a date, not seconds, so the same plan always gets the same
+ * answer, also on a slower machine.
+ */
+export class Effort {
+  used = 0;
+  constructor(readonly most = Infinity) {}
+  get spent(): boolean { return this.used > this.most; }
+}
 
 /** Works out dates for one set of changes at a time. Holds scratch space, so results are read before the next `load`. */
 export class Scheduler {
@@ -35,22 +80,30 @@ export class Scheduler {
   private readonly from: number[];
   private readonly ready: number[];
   private readonly notBefore: number[];
-  private readonly makesRoomFor: number[];
+  /** For handed-over tasks: the new owner's own tasks that they had to move behind. */
+  private readonly makesRoomFor: number[][];
+  /** The tasks of the same person that this one had to wait for. */
+  private readonly jumped: number[][];
+  private readonly position: number[];
   private readonly roomEarly: number[];
   private readonly none: Rest;
   private readonly jobs: number[][];
 
-  constructor(readonly m: Model) {
+  constructor(readonly m: Model, private readonly effort = new Effort()) {
     const n = m.tasks.length;
     const zeros = () => new Array<number>(n).fill(0);
     this.begin = zeros(); this.finish = zeros(); this.waited = zeros(); this.to = zeros().fill(NEVER);
     this.early = zeros(); this.cut = zeros(); this.later = zeros(); this.from = zeros(); this.ready = zeros();
-    this.notBefore = zeros(); this.makesRoomFor = zeros();
+    this.notBefore = zeros();
     this.skipped = new Array<boolean>(n).fill(false);
     this.changed = new Array<boolean>(n).fill(false);
     this.open = new Array<boolean>(m.linkCount).fill(false);
-    this.none = this.rests([])[0];
+    this.none = this.allOf([]);
     this.jobs = m.people.map(() => []);
+    this.makesRoomFor = m.tasks.map(() => []);
+    this.jumped = m.tasks.map(() => []);
+    this.position = zeros();
+    m.order.forEach((t, p) => { this.position[t] = p; });
     this.roomEarly = m.tasks.map((_, t) => (m.start[t] <= m.today ? 0 : m.everyone.count(m.today, m.start[t] - 1)));
   }
 
@@ -73,27 +126,23 @@ export class Scheduler {
     }
   }
 
-  /** For every position i, what moves[i..] could do together. */
-  rests(moves: readonly (Move | null)[]): Rest[] {
+  /** What all these moves could do together. */
+  allOf(moves: readonly Move[]): Rest {
     const n = this.m.tasks.length;
-    let rest: Rest = {
+    const rest: Rest = {
       cut: new Array<number>(n).fill(0), skip: new Array<boolean>(n).fill(false), to: this.m.tasks.map(() => []),
       open: new Array<boolean>(this.m.linkCount).fill(false), own: new Array<boolean>(n).fill(false),
     };
-    const all = [rest];
-    for (let i = moves.length - 1; i >= 0; i--) {
-      const v = moves[i];
-      rest = { cut: rest.cut.slice(), skip: rest.skip.slice(), to: rest.to.map((x) => x.slice()), open: rest.open.slice(), own: rest.own.slice() };
-      switch (v?.kind) {
+    for (const v of moves) {
+      switch (v.kind) {
         case 'shorten': rest.cut[v.task] = Math.max(rest.cut[v.task], v.days); break;
         case 'skip': rest.skip[v.task] = true; rest.own[v.task] = true; break;
         case 'handover': rest.to[v.task].push(v.to); rest.own[v.task] = true; break;
         case 'overlap': rest.open[v.link] = true; break;
         case 'later': rest.own[v.task] = true; break;
       }
-      all.push(rest);
     }
-    return all.reverse();
+    return rest;
   }
 
   /** Working days still to do on a task that is shortened by `cut`. */
@@ -137,7 +186,8 @@ export class Scheduler {
    * False if a handover has no gap at all, because the new owner's own work depends on it.
    */
   place(pull: number): boolean {
-    this.notBefore.fill(0); this.makesRoomFor.fill(NEVER);
+    this.notBefore.fill(0);
+    for (const x of this.makesRoomFor) x.length = 0;
     // Each round moves one handed-over task behind one more of the new owner's tasks, so this ends.
     for (let round = this.m.order.length * 4 + 8; round > 0; round--) {
       const result = this.tryPlace(pull);
@@ -148,12 +198,14 @@ export class Scheduler {
 
   private tryPlace(pull: number): 'placed' | 'again' | 'no-gap' {
     const { m, begin, finish, waited, jobs } = this;
+    this.effort.used += m.order.length;
     for (const j of jobs) j.length = 0;
     for (const t of m.order) {
       let ready = NEVER;
       for (const l of m.links[t]) ready = Math.max(ready, this.after(l.from, l.keep, this.open[l.id]));
       this.ready[t] = ready;
-      waited[t] = this.makesRoomFor[t];
+      waited[t] = this.makesRoomFor[t].at(-1) ?? NEVER;
+      this.jumped[t].length = 0;
       if (this.skipped[t]) continue;
 
       const handed = this.to[t] !== NEVER;
@@ -183,6 +235,7 @@ export class Scheduler {
           if (s <= finish[o] && this.from[o] <= e) {
             s = cal.next(finish[o] + 1); e = cal.end(s, days);
             waited[t] = o;
+            this.jumped[t].push(o);
             i = -1;
           }
         }
@@ -191,7 +244,7 @@ export class Scheduler {
             if (this.to[o] !== NEVER && s <= finish[o] && this.from[o] <= e) {
               if (this.waitsFor(t, o)) return 'no-gap';
               this.notBefore[o] = e + 1;
-              this.makesRoomFor[o] = t;
+              this.makesRoomFor[o].push(t);
               return 'again';
             }
           }
@@ -238,6 +291,7 @@ export class Scheduler {
    */
   soonest(rest: Rest = this.none): number {
     const { m, begin, finish, ready } = this;
+    this.effort.used += m.order.length;
     if (rest !== this.none) this.free(rest);
     for (const t of m.order) {
       let r = NEVER;
@@ -267,6 +321,82 @@ export class Scheduler {
       else if (!this.skipped[t] && !(rest.skip[t] && !this.changed[t])) last = Math.max(last, finish[t]);
     }
     return last === NEVER ? m.today : last;
+  }
+
+  /** Adds to `cause` why goal g ends after `target`, by the dates of the last `place(pull)`. */
+  blame(g: number, target: number, pull: number, cause: Cause): void {
+    this.blameGoal(g, target, pull, cause, true);
+  }
+
+  /** The same for the dates of the last `soonest()`, in which nobody is ever busy. */
+  blameSoonest(target: number, cause: Cause): void {
+    this.blameGoal(0, target, Infinity, cause, false);
+  }
+
+  private blameGoal(g: number, target: number, pull: number, cause: Cause, busy: boolean): void {
+    const { m } = this;
+    let latest = NEVER;
+    for (const t of m.goals[g].tasks) {
+      if (m.done[t]) {
+        // Finished after the date: nothing can change that.
+        if (Math.min(m.end[t], m.today) > target) return;
+      } else if (!this.skipped[t] && this.finish[t] > target && (latest === NEVER || this.finish[t] > this.finish[latest])) latest = t;
+    }
+    // Everything that was needed has been dropped, and today is already too late.
+    if (latest !== NEVER) this.blameEnd(latest, pull, cause, busy, new Set());
+  }
+
+  /** `seen` belongs to one round. The marks in `cause` may come from another round, with other dates. */
+  private blameEnd(t: number, pull: number, cause: Cause, busy: boolean, seen: Set<number>): void {
+    const { m } = this;
+    if (seen.has(t)) return;
+    seen.add(t);
+    cause.quicker[t] = true;
+    if (m.doing[t] && this.to[t] === NEVER) return;
+    if (busy) {
+      for (const o of this.jumped[t]) this.blamePlace(o, cause);
+      for (const o of this.makesRoomFor[t]) this.blamePlace(o, cause);
+    }
+    const floor = this.floor(t, pull);
+    if (this.ready[t] >= floor) this.blameReady(t, pull, cause, busy, seen);
+    else if (floor > m.today && !m.doing[t] && this.later[t] === 0 && this.early[t] < pull) this.blameFloor(t, cause);
+  }
+
+  /** Follows the one blocker that decides when t can start. */
+  private blameReady(t: number, pull: number, cause: Cause, busy: boolean, seen: Set<number>): void {
+    const tight = this.m.links[t].find((l) => this.after(l.from, l.keep, this.open[l.id]) === this.ready[t]);
+    if (!tight) return;
+    cause.link[tight.id] = true;
+    if (this.skipped[tight.from]) this.blameReady(tight.from, pull, cause, busy, seen);
+    else this.blameEnd(tight.from, pull, cause, busy, seen);
+  }
+
+  /** t keeps its planned day. Saving days on anything directly before it could free it. */
+  private blameFloor(t: number, cause: Cause): void {
+    if (cause.floors.has(t)) return;
+    cause.floors.add(t);
+    for (const l of this.m.links[t]) { cause.link[l.id] = true; cause.any[l.from] = true; this.blameFloor(l.from, cause); }
+    for (const p of this.m.behind[t]) { cause.any[p] = true; this.blameFloor(p, cause); }
+  }
+
+  /** Everything that decides exactly when t takes place. */
+  private blamePlace(t: number, cause: Cause): void {
+    if (cause.places.has(t)) return;
+    cause.places.add(t);
+    const { m } = this;
+    this.effort.used += m.order.length;
+    cause.any[t] = true;
+    for (const l of m.links[t]) this.blamePlace(l.from, cause);
+    for (const p of m.behind[t]) this.blamePlace(p, cause);
+    const handed = this.to[t] !== NEVER;
+    if (m.doing[t] && !handed) return;
+    const who = handed ? this.to[t] : m.owner[t];
+    if (who < 0) return;
+    if (handed) cause.to[who] = true;
+    for (const o of m.order) {
+      if ((this.to[o] !== NEVER ? this.to[o] : m.owner[o]) !== who || o === t) continue;
+      if (handed || (this.to[o] === NEVER && this.position[o] < this.position[t] && !m.together[t][o])) this.blamePlace(o, cause);
+    }
   }
 
   private quickest(t: number, who: number, earliest: number, cut: number): number {

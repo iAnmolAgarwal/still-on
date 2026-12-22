@@ -117,8 +117,12 @@ export type RepairResult =
       alsoLate?: LateGoal[] }
   | { kind: 'plans'; repairs: Repair[]; without: { finish: Day; daysLate: number; schedule: Schedule }; proof: Proof;
       /** Questions nobody has answered yet that could make the cheapest repair hurt less, best first. */
-      worthAsking?: WouldHelp[] }
-  | { kind: 'impossible'; earliest: Day; best: Repair | null; without: { finish: Day; daysLate: number; schedule: Schedule }; wouldHelp: WouldHelp[]; proof: Proof };
+      worthAsking?: WouldHelp[];
+      /** The plans are proven, but there was no time to look for every question. */
+      questionsCut?: true }
+  | { kind: 'impossible'; earliest: Day; best: Repair | null; without: { finish: Day; daysLate: number; schedule: Schedule }; wouldHelp: WouldHelp[]; proof: Proof;
+      /** It is proven that no plan works, but there was no time to look for every question. */
+      questionsCut?: true };
 
 /** Answers "why not something cheaper?". Counts are real counts from the search. */
 export interface Proof {

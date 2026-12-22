@@ -2,8 +2,8 @@ import { applyAnswers } from './answers';
 import { PlanError } from './errors';
 import { buildModel, dayOf, nameOf, type Model } from './model';
 import { checkOptions, excludeEachOther, narrow, type Usable } from './options';
-import { Scheduler, type Move } from './schedule';
-import { Space, type Combo } from './search';
+import { Effort, Scheduler, type Move } from './schedule';
+import { Space, type Combo, type Found } from './search';
 import type {
   Answer, Change, Day, LateGoal, Option, PersonId, Plan, Proof, Repair, RepairResult, RepairStyle, Schedule, Slip, TaskId, WouldHelp,
 } from './types';
@@ -15,6 +15,11 @@ export interface Question {
   options?: Option[];
   answers?: Answer[];
 }
+
+/** About a second on a laptop. Past it the answer is an honest "too many options", not a page that hangs. */
+const MOST_WORK = 12_000_000;
+/** For the questions that come with an answer. Running out only makes that list shorter, and it says so. */
+const MOST_WORK_ON_QUESTIONS = 4_000_000;
 
 /** Finds the cheapest ways to still make the date, or proves there is none. ENGINE.md has the rules. */
 export function repair({ plan, slips, options = [], answers = [] }: Question): RepairResult {
@@ -32,40 +37,42 @@ export function repair({ plan, slips, options = [], answers = [] }: Question): R
   const agreed = new Set([...standing.yes].filter(([, people]) => people.size > 0).map(([id]) => id));
   const checked = checkOptions(m, standing.options, agreed, standing.gone);
   const usable = strongestFirst(m, checked.usable);
-  const space = new Space(m, usable, allowed, standing.yes);
+  const space = new Space(m, usable, allowed, standing.yes, [], new Effort(MOST_WORK));
   const without = { finish: dayOf(m, finish), daysLate: daysLate(m, finish), schedule };
   const refused = refusals(options, answers);
 
   const cheapest = space.find('cheapest');
   const contradictions = checked.contradictions.length > 0 ? { contradictions: checked.contradictions } : {};
   if (cheapest) {
-    const found: [RepairStyle, Combo | null][] = [
+    const found: [RepairStyle, Found | null][] = [
       ['cheapest', cheapest],
       ['fewest-people', space.find('fewest-people')],
       ['nothing-dropped', space.find('cheapest', { keepAll: true })],
     ];
     const repairs: Repair[] = [];
-    for (const [style, set] of found) {
-      if (!set) continue;
-      const next = describe(space, set, space.judge(set).pull, style);
+    for (const [style, way] of found) {
+      if (!way) continue;
+      const next = describe(space, way, style);
       const same = repairs.find((r) => r.id === next.id);
       if (same) same.styles.push(style);
       else repairs.push(next);
     }
-    const worthAsking = findWorthAsking(space, usable, allowed, standing.yes, cheapest, [...options, ...standing.options]);
-    const proof = { ...prove(space, cheapest, cheapest), ...contradictions };
-    return { kind: 'plans', repairs, without, proof, ...(worthAsking.length > 0 && { worthAsking }) };
+    const { list: worthAsking, cut } = findWorthAsking(space, usable, allowed, standing.yes, cheapest.set, [...options, ...standing.options]);
+    const proof = { ...prove(space, cheapest.set, cheapest.set), ...contradictions };
+    return { kind: 'plans', repairs, without, proof, ...(worthAsking.length > 0 && { worthAsking }), ...(cut && { questionsCut: true }) };
   }
 
   const best = space.findEarliest();
+  const { list: wouldHelp, cut } = findWouldHelp(m, usable, allowed, standing.yes, refused);
   const proof = { ...prove(space, best.set, null), ...contradictions };
   return {
     kind: 'impossible',
     earliest: dayOf(m, best.finish),
-    best: best.set.length > 0 ? describe(space, best.set, best.pull, 'cheapest') : null,
+    best: best.set.length > 0 ? describe(space, best, 'cheapest') : null,
     without,
-    wouldHelp: findWouldHelp(m, usable, allowed, standing.yes, refused),
+    wouldHelp,
     proof,
+    ...(cut && { questionsCut: true }),
   };
 }
 
@@ -90,8 +97,7 @@ export function scheduleFor(plan: Plan, slips: Slip[], chosen: Option[] = []): D
   const space = new Space(m, usable, unrepaired(m).allowed, new Map());
   const set = space.close(usable.map((_, i) => i));
   if (!set) throw new PlanError('bad-options', 'Two of these changes exclude each other.');
-  const verdict = space.judge(set);
-  const pull = verdict.works ? verdict.pull : space.earliest(set).pull;
+  const { pull } = space.judge(set) ?? space.earliest(set);
   space.load(set);
   space.schedule.place(pull);
   const finish = space.schedule.goalEnd(0);
@@ -119,14 +125,14 @@ function strongestFirst(m: Model, usable: Usable[]): Usable[] {
   return order.map((i) => ({ ...usable[i], with: usable[i].with.map((k) => position[k]).sort((a, b) => a - b) }));
 }
 
-function describe(space: Space, set: Combo, pull: number, style: RepairStyle): Repair {
+function describe(space: Space, { set, pull }: Pick<Found, 'set' | 'pull'>, style: RepairStyle): Repair {
   const { m, items, schedule } = space;
   const inOrder = [...set].sort((a, b) =>
     m.start[items[a].move.task] - m.start[items[b].move.task] || (items[a].option.id < items[b].option.id ? -1 : 1));
   const options = inOrder.map((i) => items[i].option.id);
   space.load(set);
   schedule.place(pull);
-  const { hurt, money } = space.node(set, -1);
+  const { hurt, money } = space.node(set);
   const alsoLate = lateGoals(m, schedule);
   return {
     id: [...options].sort().join('+'), options, styles: [style], schedule: schedule.read(), finish: dayOf(m, schedule.goalEnd(0)),
@@ -159,7 +165,7 @@ function explain(space: Space, set: Combo): Outcome {
   schedule.place(pull);
   const late = daysLate(m, finish);
   if (late === 0) {
-    const goal = space.hurtGoals()[0];
+    const goal = space.hurtGoal();
     const by = daysLate(m, schedule.goalEnd(goal), goal);
     return { because: 'hurts-other-goal', late: 0, goal, detail: `The date would hold, but "${m.goals[goal].goal.title}" would be ${days(by)} late.` };
   }
@@ -199,7 +205,7 @@ function prove(space: Space, shown: Combo, cheapest: Combo | null): Omit<Proof, 
     for (let b = a + 1; b < items.length; b++) tries.push([a, b]);
     for (const out of shown) tries.push([...space.without(shown, out), a]);
   });
-  const limit = cheapest && space.node(cheapest, -1);
+  const limit = cheapest && space.node(cheapest);
   const seen = new Set<string>();
   const near: { set: Combo; soonest: number }[] = [];
   for (const t of tries) {
@@ -207,12 +213,12 @@ function prove(space: Space, shown: Combo, cheapest: Combo | null): Omit<Proof, 
     if (!set || seen.has(set.join())) continue;
     seen.add(set.join());
     if (set.every((i) => shown.includes(i))) continue;
-    if (limit && space.compare(space.node(set, -1), limit, 'cheapest') >= 0) continue;
-    if (space.judge(set).works) continue;
+    if (limit && space.compare(space.node(set), limit, 'cheapest') >= 0) continue;
+    if (space.judge(set)) continue;
     space.load(set);
     near.push({ set, soonest: space.schedule.soonest() });
   }
-  const cost = (a: Combo, b: Combo) => space.compare(space.node(a, -1), space.node(b, -1), 'cheapest');
+  const cost = (a: Combo, b: Combo) => space.compare(space.node(a), space.node(b), 'cheapest');
   near.sort((a, b) => a.soonest - b.soonest || cost(a.set, b.set));
   const useful = near.slice(0, 80).map(({ set }) => ({ set, ...outcome(set) }))
     // An option that makes no difference to a set only blurs the explanation.
@@ -239,51 +245,71 @@ function refusals(options: readonly Option[], answers: readonly Answer[]): Map<T
 }
 
 /** The same search with one task also being shorter by some days. */
-function whatIf(m: Model, usable: Usable[], allowed: number[], yes: Map<string, Set<PersonId>>, t: number): (days: number) => Space {
+function whatIf(m: Model, usable: Usable[], allowed: number[], yes: Map<string, Set<PersonId>>, effort: Effort, t: number): (days: number) => Space {
   const shorter: Change = { kind: 'shorten', task: m.ids[t], days: 1 };
   const others = narrow(usable, (u) => !excludeEachOther(u.option.change, shorter));
-  return (n) => new Space(m, others, allowed, yes, [{ kind: 'shorten', task: t, days: n }]);
+  return (n) => new Space(m, others, allowed, yes, [{ kind: 'shorten', task: t, days: n }], effort);
+}
+
+/** `cut` means the work ran out, so there may be more. */
+interface Questions { list: WouldHelp[]; cut: boolean }
+
+/** Whether a search finds something, or null if the work ran out before it could tell. */
+function attempt(search: () => Found | null): Found | null | 'unknown' {
+  try {
+    return search();
+  } catch (e) {
+    if (e instanceof PlanError && e.code === 'too-many-options') return 'unknown';
+    throw e;
+  }
 }
 
 function openTasks(m: Model): { t: number; left: number }[] {
   return m.order.map((t) => ({ t, left: Math.max(1, m.length[t] - m.worked[t]) })).filter(({ left }) => left > 1);
 }
 
-function findWouldHelp(m: Model, usable: Usable[], allowed: number[], yes: Map<string, Set<PersonId>>, refused: Map<TaskId, number>): WouldHelp[] {
+function findWouldHelp(m: Model, usable: Usable[], allowed: number[], yes: Map<string, Set<PersonId>>, refused: Map<TaskId, number>): Questions {
+  const effort = new Effort(MOST_WORK_ON_QUESTIONS);
   const tasks = openTasks(m)
-    .map(({ t, left }) => ({ t, most: Math.min(left - 1, (refused.get(m.ids[t]) ?? Infinity) - 1), ask: whatIf(m, usable, allowed, yes, t) }))
+    .map(({ t, left }) => ({ t, most: Math.min(left - 1, (refused.get(m.ids[t]) ?? Infinity) - 1), ask: whatIf(m, usable, allowed, yes, effort, t) }))
     .filter(({ most, ask }) => most > 0 && ask(most).hopeful());
   const longest = Math.max(0, ...tasks.map((x) => x.most));
   for (let n = 1; n <= longest; n++) {
-    const hits = tasks.filter(({ most, ask }) => {
-      if (n > most) return false;
+    const hits: WouldHelp[] = [];
+    for (const { t, most, ask } of tasks) {
+      if (n > most || hits.length === 3) continue;
       const space = ask(n);
-      return space.hopeful() && space.find('cheapest') !== null;
-    });
-    if (hits.length > 0) return hits.slice(0, 3).map(({ t }) => ({ task: m.ids[t], person: m.tasks[t].owner, needDays: n }));
+      const way = space.hopeful() ? attempt(() => space.find('cheapest')) : null;
+      if (way === 'unknown') return { list: hits, cut: true };
+      if (way) hits.push({ task: m.ids[t], person: m.tasks[t].owner, needDays: n });
+    }
+    if (hits.length > 0) return { list: hits, cut: false };
   }
-  return [];
+  return { list: [], cut: false };
 }
 
 function findWorthAsking(
   space: Space, usable: Usable[], allowed: number[], yes: Map<string, Set<PersonId>>, cheapest: Combo, options: Option[],
-): WouldHelp[] {
+): Questions {
   const { m } = space;
-  const { hurt } = space.node(cheapest, -1);
+  const { hurt } = space.node(cheapest);
+  const effort = new Effort(MOST_WORK_ON_QUESTIONS);
   const known = new Set(options.filter((o) => o.change.kind === 'shorten').map((o) => o.change.task));
   const found: WouldHelp[] = [];
+  let cut = false;
   for (const { t, left } of openTasks(m)) {
     const { owner, id } = m.tasks[t];
-    if (owner === null || known.has(id)) continue;
-    const ask = whatIf(m, usable, allowed, yes, t);
+    if (owner === null || known.has(id) || cut) continue;
+    const ask = whatIf(m, usable, allowed, yes, effort, t);
     for (let n = 1; n <= Math.floor(left / 2); n++) {
       const better = ask(n);
-      if (!better.hopeful()) continue;
-      const set = better.find('cheapest', { below: hurt });
-      if (!set) continue;
-      found.push({ task: id, person: owner, needDays: n, hurtThen: better.node(set, -1).hurt });
+      const way = better.hopeful() ? attempt(() => better.find('cheapest', { below: hurt })) : null;
+      if (way === 'unknown') { cut = true; break; }
+      if (!way) continue;
+      found.push({ task: id, person: owner, needDays: n, hurtThen: better.node(way.set).hurt });
       break;
     }
   }
-  return found.sort((a, b) => a.hurtThen! - b.hurtThen! || a.needDays - b.needDays).slice(0, 3);
+  found.sort((a, b) => a.hurtThen! - b.hurtThen! || a.needDays - b.needDays);
+  return { list: found.slice(0, 3), cut };
 }

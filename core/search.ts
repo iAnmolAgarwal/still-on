@@ -2,40 +2,45 @@ import { PlanError } from './errors';
 import type { Model } from './model';
 import type { Usable } from './options';
 import { excludeEachOther } from './options';
-import { Scheduler, type Move, type Rest } from './schedule';
+import { Cause, Effort, Scheduler, type Move, type Rest } from './schedule';
 import type { PersonId } from './types';
 
 /** A set of options, as positions in the space, lowest first. */
 export type Combo = readonly number[];
 
-interface Node { set: Combo; last: number; hurt: number; people: number; money: number; soonest: number }
+interface Node { set: Combo; hurt: number; people: number; money: number }
 
-export interface Verdict { works: boolean; pull: number }
-export interface Earliest { set: Combo; finish: number; pull: number }
+export interface Found { set: Combo; pull: number; finish: number }
 
-/** Beyond this many looks the answer would take too long, and a half-finished search proves nothing. */
-const MOST_LOOKS = 1_500_000;
+interface Limits {
+  /** The main goal has to end by this day. Its own date unless given. */
+  target?: number;
+  /** Leave out options that drop a task. */
+  keepAll?: boolean;
+  /** Only sets that hurt less than this. */
+  below?: number;
+}
+
 /** Combos are counted by adding powers of two, which stays exact up to here. */
 const MOST_OPTIONS = 50;
 
 export type Order = 'cheapest' | 'fewest-people';
 
 /**
- * Every combination of the usable options in which all conditions hold, searched in order of cost.
+ * Searches the combinations of usable options in which all conditions hold, in order of cost.
  *
- * Each combo is reached along exactly one path: a step adds one option at a later position together with
- * everything its conditions bring in, and is dropped if that would bring in an earlier position.
- * A step only ever adds hurt, so the first combo that works is the cheapest there is.
+ * It starts with no change. When a combo fails, `Cause` says which options could make a difference to that failure,
+ * and only those are added next, each with everything its conditions bring in. Every combo that works can be reached
+ * this way, and a step only ever adds hurt, so the first combo that works is the cheapest there is.
  */
 export class Space {
   readonly items: Usable[];
   readonly schedule: Scheduler;
-  private readonly rests: Rest[];
-  private restsKeepingAll: Rest[] | null = null;
+  private readonly all: Rest;
+  private readonly allButSkips: Rest;
   private readonly rank: number[];
   private readonly clash: boolean[][];
-  private readonly verdicts = new Map<number, Verdict>();
-  private looks = 0;
+  private readonly seen = new Set<number>();
 
   constructor(
     readonly m: Model,
@@ -45,30 +50,27 @@ export class Space {
     private readonly yes: ReadonlyMap<string, ReadonlySet<PersonId>>,
     /** One more change that is always made, to ask "what if". */
     private readonly extra: readonly Move[] = [],
+    private readonly effort = new Effort(),
   ) {
     if (usable.length > MOST_OPTIONS) {
       throw new PlanError('too-many-options', `There are ${usable.length} options for this plan. More than ${MOST_OPTIONS} can't be checked completely. Remove some first.`);
     }
     this.items = [...usable];
-    this.schedule = new Scheduler(m);
-    this.rests = this.schedule.rests(this.items.map((u) => u.move));
+    this.schedule = new Scheduler(m, effort);
+    const moves = this.items.map((u) => u.move);
+    this.all = this.schedule.allOf(moves);
+    this.allButSkips = this.schedule.allOf(moves.filter((v) => v.kind !== 'skip'));
     const ids = this.items.map((u) => u.option.id).sort();
     this.rank = this.items.map((u) => ids.indexOf(u.option.id));
     this.clash = this.items.map((a) => this.items.map((b) => a !== b && excludeEachOther(a.option.change, b.option.change)));
   }
 
   /** How many different combos were looked at one by one. */
-  get checked(): number { return this.verdicts.size; }
+  get checked(): number { return this.seen.size; }
 
   load(set: Combo): void {
     const moves = set.map((i) => this.items[i].move);
     this.schedule.load(this.extra.length > 0 ? [...moves, ...this.extra] : moves);
-  }
-
-  private look(): void {
-    if (++this.looks > MOST_LOOKS) {
-      throw new PlanError('too-many-options', 'There are too many combinations of options to check them all. Remove the options that matter least and try again.');
-    }
   }
 
   private key(set: Combo): number {
@@ -77,60 +79,64 @@ export class Space {
     return k;
   }
 
-  /** Protected goals the dates placed last would hurt, as goal numbers. */
-  hurtGoals(): number[] {
-    const hurt: number[] = [];
-    for (let g = 1; g < this.m.goals.length; g++) if (this.schedule.goalEnd(g) > this.allowed[g]) hurt.push(g);
-    return hurt;
-  }
-
-  private harmless(): boolean {
-    for (let g = 1; g < this.m.goals.length; g++) if (this.schedule.goalEnd(g) > this.allowed[g]) return false;
-    return true;
-  }
-
-  /** False if the date is missed even when every option is used at once. */
+  /** False if the date is missed even when every option is used at once and nobody is ever busy. */
   hopeful(): boolean {
     this.load([]);
-    return this.schedule.soonest(this.rests[0]) <= this.m.goals[0].date;
+    return this.schedule.soonest(this.all) <= this.m.goals[0].date;
   }
 
-  /** Does this combo save the date? `pull` is the fewest days anybody has to start early for it. */
-  judge(set: Combo): Verdict {
-    const key = this.key(set);
-    const known = this.verdicts.get(key);
-    if (known) return known;
-    this.look();
-    const { schedule, m } = this;
-    let verdict: Verdict = { works: false, pull: 0 };
+  /**
+   * Does this combo end the main goal by `target` without hurting another goal? If so, with the fewest days that
+   * anybody has to start early for it. If not, `cause` collects what stands in the way.
+   */
+  judge(set: Combo, target = this.m.goals[0].date, cause?: Cause): Found | null {
+    this.seen.add(this.key(set));
+    const { schedule } = this;
     this.load(set);
-    if (schedule.soonest() <= m.goals[0].date) {
-      for (let pull = 0; pull <= schedule.mostEarly; pull++) {
-        if (schedule.place(pull) && schedule.goalEnd(0) <= m.goals[0].date && this.harmless()) { verdict = { works: true, pull }; break; }
-      }
+    if (schedule.soonest() > target) {
+      if (cause) schedule.blameSoonest(target, cause);
+      return null;
     }
-    this.verdicts.set(key, verdict);
-    return verdict;
+    for (let pull = 0; pull <= schedule.mostEarly; pull++) {
+      if (!schedule.place(pull)) {
+        if (cause) cause.everything = true;
+        continue;
+      }
+      const finish = schedule.goalEnd(0);
+      const hurt = this.hurtGoal();
+      if (finish <= target && hurt === 0) return { set, pull, finish };
+      if (!cause) continue;
+      // The last round stands for every larger pull too, so it also looks at what could free more days.
+      const reach = pull === schedule.mostEarly ? Infinity : pull;
+      if (finish > target) schedule.blame(0, target, reach, cause);
+      else schedule.blame(hurt, this.allowed[hurt], reach, cause);
+    }
+    return null;
+  }
+
+  /** The first protected goal that the dates placed last would hurt, or 0. */
+  hurtGoal(): number {
+    for (let g = 1; g < this.m.goals.length; g++) if (this.schedule.goalEnd(g) > this.allowed[g]) return g;
+    return 0;
   }
 
   /** The earliest finish of this combo that hurts no protected goal. Infinity if there is none. */
   earliest(set: Combo): { finish: number; pull: number } {
-    this.look();
     this.load(set);
     let best = { finish: Infinity, pull: 0 };
     for (let pull = 0; pull <= this.schedule.mostEarly; pull++) {
-      if (!this.schedule.place(pull) || !this.harmless()) continue;
+      if (!this.schedule.place(pull) || this.hurtGoal() > 0) continue;
       const finish = this.schedule.goalEnd(0);
       if (finish < best.finish) best = { finish, pull };
     }
     return best;
   }
 
-  node(set: Combo, last: number): Node {
+  node(set: Combo): Node {
     let hurt = 0;
     let money = 0;
     for (const i of set) { hurt += this.items[i].option.hurt; money += this.items[i].option.money ?? 0; }
-    return { set, last, hurt, people: this.toAsk(set).length, money, soonest: 0 };
+    return { set, hurt, people: this.toAsk(set).length, money };
   }
 
   /** People who still have to answer, in the order of the set. */
@@ -157,70 +163,49 @@ export class Space {
     return x.length - y.length;
   }
 
-  /** `base` plus option j and its conditions, or null if that is not a valid step. */
-  private step(base: Combo, j: number): number[] | null {
-    if (base.includes(j)) return null;
-    const added: number[] = [];
-    for (const k of this.items[j].with) {
-      if (base.includes(k)) continue;
-      if (k < j) return null;
-      for (const i of base) if (this.clash[i][k]) return null;
-      added.push(k);
-    }
+  /** `base` plus option j and everything its conditions bring in, or null if something there excludes something else. */
+  private add(base: Combo, j: number): Combo | null {
+    const added = this.items[j].with.filter((k) => !base.includes(k));
+    if (added.some((k) => base.some((i) => this.clash[i][k]))) return null;
     return [...base, ...added].sort((a, b) => a - b);
   }
 
-  private *steps(from: Node, keepAll = false): Generator<Node> {
-    for (let j = from.last + 1; j < this.items.length; j++) {
-      if (keepAll && this.items[j].with.some((k) => this.items[k].move.kind === 'skip')) continue;
-      const set = this.step(from.set, j);
-      if (set) yield this.node(set, j);
-    }
-  }
-
-  /** The first combo in this order that works. `keepAll` leaves out skips. `below` stops at that much hurt. */
-  find(order: Order, { keepAll = false, below = Infinity } = {}): Combo | null {
-    if (keepAll) this.restsKeepingAll ??= this.schedule.rests(this.items.map((u) => (u.move.kind === 'skip' ? null : u.move)));
-    const rests = keepAll ? this.restsKeepingAll! : this.rests;
+  /** The first combo in this order that works within the limits, or null if none does. */
+  find(order: Order, { target = this.m.goals[0].date, keepAll = false, below = Infinity }: Limits = {}): Found | null {
+    const rest = keepAll ? this.allButSkips : this.all;
+    const allowed = this.items.map((u) => !keepAll || u.with.every((k) => this.items[k].move.kind !== 'skip'));
     const heap = new Heap<Node>((a, b) => this.compare(a, b, order));
-    heap.push(this.node([], -1));
+    const met = new Set<number>([0]);
+    heap.push(this.node([]));
     for (let node = heap.pop(); node; node = heap.pop()) {
-      if (this.judge(node.set).works) return node.set;
-      for (const next of this.steps(node, keepAll)) {
+      if (this.effort.spent) {
+        throw new PlanError('too-many-options', 'These options can be combined in too many ways to prove the best answer. Remove the options that matter least and try again.');
+      }
+      const cause = new Cause(this.m);
+      const found = this.judge(node.set, target, cause);
+      if (found) return found;
+      for (let j = 0; j < this.items.length; j++) {
+        if (!allowed[j] || node.set.includes(j) || !this.items[j].with.some((k) => cause.touchedBy(this.items[k].move))) continue;
+        const set = this.add(node.set, j);
+        if (!set || met.has(this.key(set))) continue;
+        met.add(this.key(set));
+        const next = this.node(set);
         if (next.hurt >= below) continue;
-        this.look();
-        this.load(next.set);
-        if (this.schedule.soonest(rests[next.last + 1]) <= this.m.goals[0].date) heap.push(next);
+        this.load(set);
+        if (this.schedule.soonest(rest) <= target) heap.push(next);
       }
     }
     return null;
   }
 
-  /** The combo with the earliest finish, cheapest first among equals. */
-  findEarliest(): Earliest {
-    const heap = new Heap<Node>((a, b) => a.soonest - b.soonest || this.compare(a, b, 'cheapest'));
-    const root = this.node([], -1);
-    heap.push(root);
-    let best: Earliest = { set: [], ...this.earliest([]) };
-    let bestNode = root;
-    for (let node = heap.pop(); node; node = heap.pop()) {
-      if (node.soonest > best.finish || (node.soonest === best.finish && this.compare(node, bestNode, 'cheapest') > 0)) break;
-      if (node.set.length > 0) {
-        this.judge(node.set);
-        const own = this.earliest(node.set);
-        if (own.finish < best.finish || (own.finish === best.finish && this.compare(node, bestNode, 'cheapest') < 0)) {
-          best = { set: node.set, ...own };
-          bestNode = node;
-        }
-      }
-      for (const next of this.steps(node)) {
-        this.look();
-        this.load(next.set);
-        next.soonest = this.schedule.soonest(this.rests[next.last + 1]);
-        if (next.soonest <= best.finish) heap.push(next);
-      }
+  /** The combo with the earliest finish, the cheapest one among equals. Asks for one day better until there is none. */
+  findEarliest(): Found {
+    let best: Found = { set: [], ...this.earliest([]) };
+    for (;;) {
+      const next = this.find('cheapest', { target: best.finish - 1 });
+      if (!next) return best;
+      best = { set: next.set, ...this.earliest(next.set) };
     }
-    return best;
   }
 
   /** The set without option i and without everything that was only agreed on condition of it. */

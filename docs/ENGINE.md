@@ -8,7 +8,7 @@ These rules decide what "a plan that works" means. They are product decisions, s
 3. **Order.** A task starts after everything in `blockedBy` has ended, on the next working day. If the plan already lets a task start before its blocker ends, the same number of overlapping days is kept, because that is how the team planned it.
    - A skipped task takes no time. What came after it now waits for what came before it. Dropping the review does not let printing start before the design is done.
    - An `overlap` change lets the task start as soon as the other one has started, not before.
-4. **One person, one thing.** Two tasks of the same person that did not overlap in the plan may not overlap afterwards. Each person keeps the planned order of their work (planned start, then planned end, then key). A task planned later may go first only if it fits completely into a gap. Pairs that already overlapped in Jira are left alone, because that is how the team planned it.
+4. **One person, one thing.** Two tasks of the same person that did not overlap in the plan may not overlap afterwards. Work that is already running comes first. After that each person keeps the planned order of their work (planned start, then planned end, then key). A task planned later may go first only if it fits completely into a gap. Pairs that already overlapped in Jira are left alone, because that is how the team planned it.
 5. **Handover.** The new owner does the task in the first gap of their own work that is long enough. It never moves their other tasks. If the gap comes too late, the handover does not save the date. The new owner needs as many working days as the old one. For a running task they take over the days that are left, from today.
 6. **Done tasks never move. Running tasks never move their start.** A finished task blocks nobody and cannot slip. A task that is not finished cannot end before today, and a task that has not started cannot start before today, whatever Jira says.
 7. **Goals.** A goal needs the tasks it lists and everything those tasks wait for. It is met when all of them that are not skipped have ended on or before its date. A repair may not make a protected goal miss its date, or miss it by more than the slip alone already does. If the slip alone makes a protected goal late, the result says so.
@@ -29,7 +29,9 @@ These rules decide what "a plan that works" means. They are product decisions, s
 ## What the proof counts
 
 - `possible` is how many combinations the usable options allow under rules 14 and 16, including "change nothing".
-- `checked` is how many of them were looked at one by one. The rest were ruled out in groups: either they cost more than a repair that works, or the date is missed even if every option left in the group is used at once and nobody is ever busy.
+- `checked` is how many of them were looked at one by one. The rest were ruled out in groups. When a combination fails, the engine works out which tasks make it fail. Adding options that touch none of those tasks fails for the same reason, so those are not tried. The others left out cost more than a repair that works, or miss the date even if every option is used at once and nobody is ever busy.
+
+The search counts its work, not the time, so a plan gets the same answer on a slow machine as on a fast one. If the work runs out before the proof is done, the answer is the error `too-many-options`. If only the extra questions below run out of work, the proven answer is given with `questionsCut`.
 
 ## Questions worth asking
 
