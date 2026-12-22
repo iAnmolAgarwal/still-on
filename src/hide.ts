@@ -34,6 +34,15 @@ export function hider(view: View, options: Option[]) {
   };
 
   return {
+    /** A question to somebody who can't see all it is about. They still have to be able to answer it, so only the hidden keys are taken out. */
+    question: (o: Option): Option => {
+      const shown = option(o);
+      return {
+        ...shown,
+        change: o.change.kind === 'overlap' && !sees(o.change.before) ? { ...o.change, before: '' } : o.change.kind === 'overlap' && !sees(o.change.task) ? { ...o.change, task: '' } : o.change,
+        ...(o.onlyWith ? { onlyWith: o.onlyWith.filter((id) => seesOption(id)) } : {}),
+      };
+    },
     /** The ones among these that the person may see. */
     options: (list: Option[]) => list.filter((o) => seesOption(o.id)).map(option),
     repair,

@@ -19,10 +19,12 @@ export const everyOption = (r: { options: Option[]; answers: Answer[] }): Option
 export const waitingFor = (r: RescueRecord) => (r.chosen ? agreement(r.chosen, r.options, r.answers).waiting : []);
 
 /** The open question on this task, if there is one. The label on the task and the panel behind it both go by this. */
-export const questionOn = (r: RescueRecord | null | undefined, task: TaskId): Option | undefined => {
+export const questionOn = (r: RescueRecord | null | undefined, task: TaskId, person?: string): Option | undefined => {
   if (r?.stage !== 'asking') return undefined;
-  const open = new Set(waitingFor(r).map((w) => w.option));
-  return everyOption(r).find((o) => o.change.task === task && open.has(o.id));
+  const waiting = waitingFor(r);
+  const about = everyOption(r).filter((o) => tasksIn(o.change).includes(task) && waiting.some((w) => w.option === o.id));
+  // A task can have two questions for two people. Each one gets their own first.
+  return about.find((o) => waiting.some((w) => w.option === o.id && w.person === person)) ?? about[0];
 };
 
 /** What people were really asked: the plan they are asked about, every question already put to them, and what they answered. */
@@ -56,9 +58,14 @@ export function catchUp(record: RescueRecord, view: View, plan: Plan, at: string
   const every = everyOption(record);
   const optionOf = (a: Answer) => (a.verdict === 'counter' ? a.offer : every.find((o) => o.id === a.option));
   const direct = record.answers.filter((a) => a.verdict !== 'no' && (touches(optionOf(a)) || touches(every.find((o) => o.id === a.option))));
-  // An offer that is gone takes the answers other people gave to it along.
-  const lost = new Set(direct.flatMap((a) => (a.verdict === 'counter' ? [a.offer.id] : [])));
-  const dropped = record.answers.filter((a) => direct.includes(a) || lost.has(a.option));
+  // An offer that is gone takes along the answers to it, and offers that were made on condition of it, and so on.
+  const lost = new Set<string>();
+  let dropped = direct;
+  for (let known = -1; known < lost.size;) {
+    known = lost.size;
+    dropped.forEach((a) => { if (a.verdict === 'counter') lost.add(a.offer.id); });
+    dropped = record.answers.filter((a) => direct.includes(a) || lost.has(a.option) || (a.verdict === 'counter' && a.offer.onlyWith?.some((id) => lost.has(id))));
+  }
   const moved = notice(view).find((s) => s.task === record.slip.task);
   const keys = [...changed];
   // After a change to many tasks at once, a line for each would tell nobody anything.

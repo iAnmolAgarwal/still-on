@@ -154,6 +154,31 @@ describe('the label on a task', () => {
     }
   });
 
+  it('shows both people of an overlap their question, on their own task', async () => {
+    const l = await launch();
+    for (const [person, task, o] of [['ben', 'KET-2', l.options.print], ['cara', 'KET-3', l.options.pack]] as const) await ok('forgetOption', l.as(person), { task, option: o.id });
+    const rescue = await asking(l);
+    expect(rescue.chosen).toMatchObject({ options: [l.options.together.id], toAsk: expect.arrayContaining(['ben', 'cara']) });
+    for (const [person, task] of [['ben', 'KET-2'], ['cara', 'KET-3']] as const) {
+      expect((await ok('readTask', l.as(person), { task })).question?.option.id, person).toBe(l.options.together.id);
+      expect(await panelStatus(app(l), at(task))).toMatchObject({ status: { value: { label: 'Question' } } });
+    }
+  });
+
+  it('shows somebody their own question first when a task has two', async () => {
+    const l = await launch();
+    await ok('forgetOption', l.as('ben'), { task: 'KET-2', option: l.options.print.id });
+    await ok('forgetOption', l.as('cara'), { task: 'KET-3', option: l.options.together.id });
+    const other = await ok('recordOption', l.as('boss'), { task: 'KET-3', change: { kind: 'overlap', task: 'KET-3', before: 'KET-2' }, hurt: 1, loses: '' });
+    const rescue = await asking(l, { task: 'KET-1', days: 4 }).catch(() => null);
+    const r = rescue ?? (await asking(l));
+    for (const person of r.chosen!.toAsk) {
+      const task = person === 'ben' ? 'KET-2' : 'KET-3';
+      expect((await ok('readTask', l.as(person), { task })).question!.option.ask).toContain(person);
+    }
+    expect(other.ask).toContain('ben');
+  });
+
   it('shows an open question before something that was agreed in another plan', async () => {
     const { l, first, second } = await twoPlans();
     const done = await allAgree(l, first);

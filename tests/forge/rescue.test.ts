@@ -317,7 +317,40 @@ describe('when a task gets a new owner', () => {
     const l = await launch();
     const rescue = await asking(l);
     l.jira.get('KET-2').assignee = 'dan';
-    expect((await say(l, rescue, 'dan', l.options.print.id, { verdict: 'yes' })).rescue).toMatchObject({ stage: 'agreed', answers: [{ person: 'dan' }] });
+    // The task is not what it was when this was asked, so Dan gets one look at it first.
+    const why = await problem('answer', l.as('dan'), { rescue: rescue.id, version: rescue.version, answer: { option: l.options.print.id, person: 'dan', verdict: 'yes', at: '' } });
+    expect(why).toMatchObject({ code: 'stale', latest: { stage: 'asking', chosen: { toAsk: ['dan'] } } });
+    expect((await say(l, 'latest' in why ? why.latest! : rescue, 'dan', l.options.print.id, { verdict: 'yes' })).rescue).toMatchObject({ stage: 'agreed', answers: [{ person: 'dan' }] });
+  });
+
+  it('does not take a yes to a task that changed since the question was asked', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    // It waits for one more thing now. That is done already, so the dates stay as they are.
+    l.jira.task('KET-6', { summary: 'Paper samples', status: 'done', start: '2026-12-21', due: '2026-12-22' });
+    l.jira.links.push({ id: '61', blocker: 'KET-6', blocked: 'KET-2' });
+    const asked = (version: number, verdict: 'yes' | 'no') => ({ rescue: rescue.id, version, answer: { option: l.options.print.id, person: 'ben', verdict, reason: 'x', at: '' } as never });
+    const why = await problem('answer', l.as('ben'), asked(rescue.version, 'yes'));
+    expect(why).toMatchObject({ code: 'stale', text: expect.stringContaining('KET-2 changed in Jira since you were asked') });
+    expect('latest' in why && why.latest!.answers).toEqual([]);
+    expect(l.jira.comments('KET-2')).toHaveLength(1);
+    expect((await ok('answer', l.as('ben'), asked(('latest' in why && why.latest!.version) as number, 'yes'))).rescue.stage).toBe('agreed');
+  });
+
+  it('drops a chain of offers when its first one is gone', async () => {
+    const l = await launch();
+    const offer = (task: string, onlyWith?: string[]) => ({ change: { kind: 'shorten' as const, task, days: 1 }, hurt: 1 as const, loses: '', ...(onlyWith ? { onlyWith } : {}) });
+    const { rescue: a } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'counter', offer: offer('KET-2') });
+    const bens = a.answers.flatMap((x) => (x.verdict === 'counter' ? [x.offer.id] : []));
+    const cara = a.options.find((o) => o.id === l.options.pack.id)!;
+    const view = { ...a, answers: [...a.answers, { option: cara.id, person: 'cara', at: '2027-01-04T10:00:00Z', verdict: 'counter' as const, offer: { ...cara, id: 'offer-c', onlyWith: bens, source: 'counter' as const } }] };
+    const key = `rescue:${a.id}:${a.version}`;
+    await l.store.set(key, { ...(await l.store.get<object>(key)), answers: view.answers, stage: 'agreed' });
+    l.jira.get('KET-2').start = '2027-01-08';
+    const why = await problem('save', l.as('boss'), { rescue: a.id, version: a.version });
+    if (!('latest' in why)) throw new Error(why.text);
+    // The reply already left it out, but what is stored counts for the next answer.
+    expect((await l.store.get<{ answers: unknown[] }>(`rescue:${a.id}:${why.latest!.version}`))!.answers).toEqual([]);
   });
 
   it('does not save with the old owner\'s yes, and asks the new one', async () => {

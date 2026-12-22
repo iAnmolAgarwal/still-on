@@ -338,14 +338,18 @@ const answer: Handler<'answer'> = async (caller, asked) => {
   const now = caller.world.now().toISOString();
   const current = catchUp(record, view, plan, now);
   const every = everyOption(current);
-  const asks = (options: Option[]) => options.find((o) => o.id === asked.answer?.option)?.ask;
-  if (asks(everyOption(record))?.includes(caller.person) && asks(every)?.includes(caller.person) === false) {
+  const { option: id, person, verdict } = asked.answer ?? {};
+  const [was, is] = [everyOption(record), every].map((list) => list.find((o) => o.id === id));
+  const speaks = person === caller.person || (String(person).startsWith('demo:') && plays(view));
+  const moved = was && current !== record ? changedTasks(record.facts, view).filter((k) => tasksIn(was.change).includes(k)) : [];
+  // Nobody agrees to a task they haven't seen the way it is now. A no needs no second look.
+  if (moved.length && speaks && [...was!.ask, ...(is?.ask ?? [])].includes(person) && (verdict !== 'no' || !is?.ask.includes(person))) {
     checkVersion();
-    if (!record.busy && ['asking', 'agreed', 'choosing'].includes(record.stage)) {
-      const { change } = every.find((o) => o.id === asked.answer.option)!;
-      const task = tasksIn(change).find((k) => record.facts[k]?.owner === caller.person) ?? change.task;
+    if (!record.busy && isOpen(record)) {
+      const task = view.visible.has(moved[0]!) ? moved[0]! : 'A task';
+      const gone = is && !is.ask.includes(person);
       const next = await askPeople(caller, plan, await advance(caller, view, inWords(view, () => upToDate(record, view, plan, now))));
-      throw new Stop({ code: 'stale', text: `${view.visible.has(task) ? task : 'A task'} has a new owner in Jira, so the question goes to them now. Here is how it stands.`, latest: hider(view, everyOption(next)).rescue(next) });
+      throw new Stop({ code: 'stale', text: gone ? `${task} has a new owner in Jira, so the question goes to them now. Here is how it stands.` : `${task} changed in Jira since you were asked. Have a look at how it stands now, then answer again.`, latest: hider(view, everyOption(next)).rescue(next) });
     }
   }
   // Somebody with a partial view may offer only what they can see, or the refusal would tell them about the rest.
@@ -637,11 +641,11 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
     const plan = toPlan(view);
     const asking = view.rescue?.stage === 'asking' ? view.rescue : null;
     const show = hider(view, asking ? everyOption(asking) : []);
-    const option = questionOn(asking, seen.key);
+    const option = questionOn(asking, seen.key, caller.person);
     if (!view.inside && !option?.ask.includes(caller.person)) continue;
     const all = view.inside ? await optionsFor(caller, view, plan, notice(view)) : [];
     const suggested = hider(view, all).options(all).filter((o) => o.source === 'evidence' && o.change.task === seen.key);
-    return { plan: show.plan(plan), recorded, suggested, question: asking && option ? { rescue: show.rescue(asking), option: show.options([option])[0]!, repair: show.repair(asking.chosen!) } : null, ...incompleteNote(view) };
+    return { plan: show.plan(plan), recorded, suggested, question: asking && option ? { rescue: show.rescue(asking), option: show.question(option), repair: show.repair(asking.chosen!) } : null, ...incompleteNote(view) };
   }
   return nothing;
 };
