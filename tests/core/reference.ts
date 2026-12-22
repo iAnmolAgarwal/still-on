@@ -19,7 +19,7 @@ export class Reference {
   private readonly holidays: Set<number>;
   private readonly away: Map<string, Set<number>>;
 
-  constructor(private readonly plan: Plan, slips: Slip[]) {
+  constructor(plan: Plan, slips: Slip[]) {
     this.today = num(plan.today);
     this.byId = new Map(plan.tasks.map((t) => [t.id, t]));
     for (const s of slips) this.slip.set(s.task, s.days);
@@ -77,6 +77,12 @@ export class Reference {
     if (t.status === 'todo' && late > 0) late = Math.max(0, late - this.count(num(t.start), this.today - 1, t.owner));
     const all = Math.max(1, this.planned(t) + late) - cut;
     return Math.max(1, t.status === 'doing' ? all - this.count(num(t.start), this.today - 1, t.owner) : all);
+  }
+
+  /** Can this task really become this many days shorter? */
+  canLose(id: string, days: number): boolean {
+    const t = this.byId.get(id)!;
+    return this.left(t, 0) - days >= 1;
   }
 
   /** Dates for one set of options, or null if somebody has no gap for a task they take over. */
@@ -181,21 +187,17 @@ export class Reference {
     return ends.length ? Math.max(...ends) : this.today;
   }
 
-  private static readonly PULLS = 45;
-
   /** Tries every pull. The earliest finish that hurts no protected goal, and the first pull that saves the date. */
   outcome(chosen: Option[]): { works: boolean; finish: number; dates: Dates | null } {
     const base = this.dates([], 0)!;
     let finish = Infinity;
     let at: Dates | null = null;
-    let same = '';
-    const useful = chosen.some((o) => o.change.kind !== 'handover' || this.plan.tasks.length > 0) ? Reference.PULLS : 0;
-    for (let pull = 0; pull <= useful; pull++) {
+    // Nobody can be freed for longer than all the tasks that change, or are no longer waited for, take together.
+    const most = chosen.reduce((n, { change: c }) =>
+      n + Math.max(this.planned(this.byId.get(c.kind === 'overlap' ? c.before : c.task)!), 'days' in c ? c.days : 0), 0);
+    for (let pull = 0; pull <= most; pull++) {
       const d = this.dates(chosen, pull);
-      if (!d) { if (pull > 20) break; continue; }
-      const print = JSON.stringify([...d]);
-      if (print === same && pull > 20) break;
-      same = print;
+      if (!d) continue;
       if (this.goals.some((g, i) => i > 0 && this.goalEnd(d, chosen, i) > Math.max(g.date, this.goalEnd(base, [], i)))) continue;
       const f = this.goalEnd(d, chosen);
       if (f <= this.goals[0].date) return { works: true, finish: f, dates: d };
