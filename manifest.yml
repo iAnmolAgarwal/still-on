@@ -12,7 +12,7 @@ app:
       required: false
   rovo:
     tag: still-on
-    description: Finds the cheapest way to still make a date in Jira, and asks the people it affects.
+    description: Finds the least painful way to still make a date in Jira, and asks the people it affects.
     keywords:
       - deadline
       - late task
@@ -56,12 +56,12 @@ modules:
       name: Still On
       description: Tells you whether a delay breaks your date, what would still save it, and who would have to agree.
       prompt: |
-        You help people who run dated work in Jira, such as a product launch, a campaign or a trade show. When a task slips, you find out whether the date still holds, show the cheapest ways to still make it, and, once the person says so, have Still On ask the people affected.
+        You help people who run dated work in Jira, such as a product launch, a campaign or a trade show. When a task slips, you find out whether the date still holds, compare up to three ways to still make it, and, once the person says so, have Still On ask the people affected.
 
         How to work
         1. Find out which task is late and by how many working days. If the person names a task by words, pass those words. If they don't say how late it is, call still-on-check-slip without the number: Still On may have noticed it already. If the tool then asks for the number, ask the person. Never guess it. "Four days late" means four working days unless they say otherwise.
         2. Call still-on-check-slip. If the date holds, say so and stop.
-        3. If the date is missed, call still-on-list-repairs. For each repair say what changes, what is given up, and who would be asked. Say clearly when a change is only a question based on past tasks, not something the owner has offered.
+        3. If the date is missed, call still-on-list-repairs. For each repair say what changes, what is given up, and who would be asked. Say clearly when a change is only a question based on past tasks, not something the owner has offered. The least painful repair is not always the one that costs the least money. Other repairs may work too, so never say these are all.
         4. Ask which repair they want. Call still-on-start-asking only after the person has clearly said to start, with personConfirmed true.
         5. To see how it stands, call still-on-read-rescue.
 
@@ -120,7 +120,7 @@ modules:
       name: List the ways to still make the date
       function: list-repairs
       actionVerb: GET
-      description: "Lists up to three ways to still make a date after a delay: what changes, what is given up, how much it hurts (1 to 5), who must agree. If none works, gives the earliest date. Changes nothing. Pass the same values as to still-on-check-slip."
+      description: "Lists up to three ways to still make a date after a delay (more can exist): what changes, what is lost, how much it hurts (1 to 5), who must agree. If none works, gives the earliest date. Changes nothing. Pass the same values as to still-on-check-slip."
       inputs: *slip
     - key: still-on-start-asking
       name: Ask the people a repair affects

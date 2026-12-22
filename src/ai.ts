@@ -4,7 +4,7 @@
  * in fields of its own, next to a reminder that it is data.
  */
 import type { Api, Problem, Rescue } from '../core/api';
-import type { Option, Plan, Repair, RepairResult } from '../core/types';
+import type { Option, Plan, Repair, RepairResult, RepairStyle } from '../core/types';
 import { handle } from './calls';
 import type { Caller } from './ports';
 import { everyOption } from './rescue';
@@ -90,13 +90,15 @@ export async function checkSlip(caller: Caller, asked: any): Promise<Said> {
   };
 }
 
-const describe = (repair: Repair, options: Option[], names: Names, currency?: string) => ({
+/** The core's 'cheapest' means what hurts people least. Read as money it would be wrong. */
+const KIND: Record<RepairStyle, string> = { cheapest: 'least painful', 'fewest-people': 'fewest people to ask', 'nothing-dropped': 'nothing is skipped' };
+const describe = (repair: Repair, all: Repair[], options: Option[], names: Names, currency?: string) => ({
   repair: repair.id,
-  kind: repair.styles.join(', '),
+  kind: [...repair.styles.map((s) => KIND[s]), ...(all.some((r) => r.money > repair.money) && all.every((r) => r.money >= repair.money) ? ['least money of these'] : [])].join(', '),
   finishes: repair.finish,
   hurtOutOf5PerChange: options.filter((o) => repair.options.includes(o.id)).map((o) => o.hurt),
   totalHurt: repair.hurt,
-  ...(repair.money ? { money: currency ? `${repair.money} ${currency}` : repair.money } : {}),
+  money: !repair.money ? 'none written down' : currency ? `${repair.money} ${currency}` : repair.money,
   peopleToAsk: repair.toAsk.map((p) => names.person(p)),
   changes: options.filter((o) => repair.options.includes(o.id)).map((o) => ({
     change: optionText(o, names), givesUp: clean(o.loses), asks: o.ask.map((p) => names.person(p)),
@@ -115,9 +117,9 @@ export async function listRepairs(caller: Caller, asked: any): Promise<Said> {
   return {
     ...base,
     withoutChanges: `finishes ${result.without.finish}, ${daysText(result.without.daysLate)} late`,
-    repairs: result.repairs.map((r) => ({ ...describe(r, options, c.names, c.ready.plan.currency), ...(displaced?.some((d) => d.repair === r.id) ? { movesOtherWork: displaced.filter((d) => d.repair === r.id).map((d) => `${c.names.task(d.task)} in ${clean(d.project, 60)} would end ${d.to.end} instead of ${d.from.end}`) } : {}) })),
+    repairs: result.repairs.map((r) => ({ ...describe(r, result.repairs, options, c.names, c.ready.plan.currency), ...(displaced?.some((d) => d.repair === r.id) ? { movesOtherWork: displaced.filter((d) => d.repair === r.id).map((d) => `${c.names.task(d.task)} in ${clean(d.project, 60)} would end ${d.to.end} instead of ${d.from.end}`) } : {}) })),
     combinationsChecked: result.proof.checked,
-    next: 'Show the repairs with their cost and who would be asked, and let the person choose one. Only after they clearly say so, call still-on-start-asking with that repair, the same plan, task and workingDaysLate. Nobody has been asked yet.',
+    next: 'Show the repairs with what each one costs and who would be asked, and let the person choose one. These are up to three plans picked to compare: the least painful one, the one that asks the fewest people, and one that skips nothing. Other plans may work too, so do not say these are all. Least painful is about what people give up, not about money. Only after they clearly say so, call still-on-start-asking with that repair, the same plan, task and workingDaysLate. Nobody has been asked yet.',
   };
 }
 const helpful = (result: Extract<RepairResult, { kind: 'impossible' }>, names: Names) => result.wouldHelp.slice(0, 3).map((w) => `Could ${names.person(w.person)} do ${names.task(w.task)} in ${daysText(w.needDays)} less?`);

@@ -19,6 +19,32 @@ describe('Rovo and outside AI agents', () => {
     expect(l.jira.comments('KET-2')).toHaveLength(1);
   });
 
+  it('are told which plan hurts least and which costs least money, because those can be two', async () => {
+    const l = await launch();
+    let plan = '';
+    for (let made = 0, total = 1; made < total;) ({ plan, made, total } = await ok('addSample', l.as('boss'), { projectKey: 'KET' }));
+    const asked = { plan, task: 'Print the boxes', workingDaysLate: 4 };
+    const list: any = await ai.listRepairs(bot(l), asked);
+    expect(list.repairs.map((r: any) => [r.money, r.kind])).toEqual([
+      ['640 EUR', 'least painful'], ['180 EUR', 'fewest people to ask, least money of these'], ['1540 EUR', 'nothing is skipped'],
+    ]);
+    // A fourth plan works in the sample.
+    expect(list.next).toContain('Other plans may work too');
+    const started = await ai.startAsking(bot(l), { ...asked, repair: list.repairs[0].repair, personConfirmed: true });
+    for (const reply of [await ai.checkSlip(bot(l), asked), list, started, await ai.readRescue(bot(l), { plan })]) {
+      expect(reply).toMatchObject({ ok: true });
+      expect(JSON.stringify(reply)).not.toMatch(/cheap/i);
+    }
+    expect(readFileSync(new URL('../../manifest.yml', import.meta.url), 'utf8')).not.toMatch(/cheap/i);
+  });
+
+  it('are told when nobody wrote down what a plan costs, and not that it costs least when all cost the same', async () => {
+    const l = await launch();
+    const list: any = await ai.listRepairs(bot(l), slip);
+    expect(list.repairs.length).toBeGreaterThan(0);
+    for (const r of list.repairs) { expect(r.money).toBe('none written down'); expect(r.kind).not.toContain('money'); }
+  });
+
   it('ask nobody before a person has said so', async () => {
     const l = await launch();
     const list: any = await ai.listRepairs(bot(l), slip);
