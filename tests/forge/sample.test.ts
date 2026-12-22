@@ -221,6 +221,38 @@ describe('the sample launch', () => {
     expect(s.jira.issues.size).toBeGreaterThan(10);
   });
 
+  it('leaves nothing behind when it is removed while it is still being added', async () => {
+    const s = empty();
+    const slow = s.as('boss');
+    const { http } = slow.world;
+    let removing = false;
+    // Right after Jira has made the second group of tasks, somebody presses remove and waits until it is done.
+    slow.world = { ...slow.world, http: async (r) => { const reply = await http(r); if (r.path.endsWith('/issue/bulk') && s.jira.issues.size > 10 && !removing) { removing = true; await removed(s); } return reply; } };
+    const reply = await handle('addSample', slow, { projectKey: 'KET' });
+    expect(removing).toBe(true);
+    expect(reply).toMatchObject({ ok: false, problem: { text: expect.stringContaining('removed while it was being added') } });
+    expect(s.jira.issues.size).toBe(0);
+    expect((await ok('setup', s.as('boss'), {})).plans).toEqual([]);
+    const { plan } = await add(s);
+    expect((await ok('readPlan', s.as('boss'), { plan })).plan.tasks.length).toBeGreaterThan(5);
+  });
+
+  it('leaves no plan behind either when that happens at the very end', async () => {
+    const s = empty();
+    for (let made = 0, total = 99; made < total - 1;) {
+      const slow = s.as('boss');
+      const { store } = slow.world;
+      slow.world = { ...slow.world, store: { get: (k) => store.get(k), getMany: (k) => store.getMany(k), claim: (k, v) => store.claim(k, v), remove: (k) => store.remove(k), list: (p) => store.list(p), set: async (k, v) => { if (k.startsWith('plan:')) await removed(s); return store.set(k, v); } } };
+      const reply = await handle('addSample', slow, { projectKey: 'KET' });
+      if (!reply.ok) { expect(reply.problem.text).toContain('removed while it was being added'); break; }
+      ({ made, total } = reply.data);
+    }
+    expect(s.jira.issues.size).toBe(0);
+    expect((await ok('setup', s.as('boss'), {})).plans).toEqual([]);
+    expect([...s.store.data.entries()].filter(([k]) => /^(plan:|sample:|options:)/.test(k))).toEqual([]);
+    expect(await s.store.get('plans:KET')).toEqual([]);
+  });
+
   it('leaves a sample task alone that somebody gave subtasks, and says which', async () => {
     const s = empty();
     await add(s);

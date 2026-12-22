@@ -111,7 +111,7 @@ export async function addSample(caller: Caller, projectKey: unknown, launch?: un
     state = latest;
     try {
       state = { ...(await doStep(caller, state, steps[state.done]!, all, sample)), done: state.done + 1 };
-      await store.set(stateKey(projectKey), state);
+      await keep(caller, state);
     } catch (error) {
       // The next call may go ahead at once.
       await store.set(mine, 0);
@@ -120,6 +120,16 @@ export async function addSample(caller: Caller, projectKey: unknown, launch?: un
   }
   if (state.done === steps.length) await store.remove(steps.flatMap((_, i) => [0, 1, 2].map((n) => `turn:sample:${state!.id}:${i}:${n}`)));
   return progress(state);
+}
+
+/** Stores how far the sample is, unless somebody has begun to remove it meanwhile. Then what was just made goes, too. */
+async function keep(caller: Caller, state: State): Promise<void> {
+  const { store } = caller.world;
+  const latest = await store.get<State>(stateKey(state.project));
+  if (latest && !latest.removing) return store.set(stateKey(state.project), state);
+  await store.set(stateKey(state.project), { ...state, removing: true });
+  await removeSample(caller);
+  throw stop('bad-input', 'The sample was removed while it was being added.');
 }
 
 async function doStep(caller: Caller, state: State, step: Step, all: Piece[], sample: Sample): Promise<State> {
@@ -146,7 +156,7 @@ async function makeTasks(caller: Caller, state: State, wanted: Piece[]): Promise
   if (missing.length) {
     const made = await create(caller, state.project, type, has, startField, missing);
     keys = { ...keys, ...made.keys };
-    await caller.world.store.set(stateKey(state.project), { ...state, keys });
+    await keep(caller, { ...state, keys });
     if (made.refused) throw made.refused;
   }
   // Fields that aren't on the project's create screen can still be set afterwards.
@@ -246,11 +256,9 @@ export async function removeSample(caller: Caller): Promise<{ removed: number; l
   const state = project ? await store.get<State>(stateKey(project)) : undefined;
   if (!project || !state) return { removed: 0, left: 0 };
   if (!(await myPermissions(caller, project, ['DELETE_ISSUES'])).has('DELETE_ISSUES')) throw stop('not-allowed', 'You need permission to delete tasks in this project to remove the sample.');
-  if (!state.removing) {
-    await store.set(stateKey(project), { ...state, removing: true });
-    await takeFrom(store, plansIn(project), state.id);
-    await takeFrom(store, plansWatching(project), state.id);
-  }
+  if (!state.removing) await store.set(stateKey(project), { ...state, removing: true });
+  await takeFrom(store, plansIn(project), state.id);
+  await takeFrom(store, plansWatching(project), state.id);
   const ours = (await fetchTasks(caller, 'user', Object.values(state.keys))).filter((t) => t.mark.sample === state.id);
   const kept: Seen[] = [];
   let removed = 0;
