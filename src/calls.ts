@@ -437,7 +437,7 @@ const save: Handler<'save'> = async (caller, asked) => {
   const { conflicts } = compare(record, view, plan);
   if (conflicts.length) {
     // A save that died can have written something already. That goes back first, because what it was part of no longer holds.
-    const { busy: _, askedWith: __, ...rest } = record.busy ? await lock(record, record.askedWith!) : record;
+    const { busy: _, askedWith: __, agreed: ___, ...rest } = record.busy ? await lock(record, record.askedWith!) : record;
     const left = record.busy ? await putBack(caller, record.edits) : [];
     if (record.busy) await rememberOwed(caller, view, left);
     const next = await askPeople(caller, plan, await advance(caller, view, { ...upToDate(rest, view, plan, at), edits: [] }, !!record.busy));
@@ -453,18 +453,20 @@ const save: Handler<'save'> = async (caller, asked) => {
     await clearOwed(caller, view, (o) => !edits.some((e) => sameTarget(e, o)));
   }
   // From here on the plan of what is written is stored, so a save that dies can be continued by the next one.
-  const mine = await lock({ ...record, edits }, record.busy ? record.askedWith! : asked.version);
+  // Kept with the save, so that finishing it later and undoing it use the same dates.
+  const agreed = record.agreed ?? newlyAgreed(view, record);
+  const mine = await lock({ ...record, edits, agreed }, record.busy ? record.askedWith! : asked.version);
   const owed = view.record.owed ?? [];
   const done = await writeAll(caller, edits, (e) => !!record.busy || owed.some((o) => sameTarget(o, e)));
   if (!done.ok) {
-    const { busy: _, askedWith, ...rest } = mine;
+    const { busy: _, askedWith, agreed: __, ...rest } = mine;
     const text = `${done.why.text}${done.left.length ? leftText(done.left, plan) : done.began ? ' Everything Still On had already changed was put back.' : ''}`;
     await rememberOwed(caller, view, done.left);
     const failed = await advance(caller, view, { ...rest, edits: [], failed: { askedWith: askedWith!, version: mine.version + 1 }, log: [...mine.log, { at, who: 'plan-b', tasks: [...done.left, ...('conflicts' in done.why ? done.why.conflicts : [])].map((e) => e.task), text: `Saving stopped. ${text}` }] }, true);
     throw new Stop({ ...done.why, text, ...(done.left.length ? { left: done.left as JiraEdit[] } : {}), latest: hider(view, everyOption(failed)).rescue(failed) } as Problem);
   }
   // Before the save counts as done. If this dies in between, saving again repeats it.
-  await agreeDates(caller, view, edits);
+  await agreeDates(caller, view, agreed.after, { owed: [] });
   const { busy: _, ...rest } = mine;
   const undoUntil = new Date(world.now().getTime() + UNDO_DAYS * 86_400_000).toISOString();
   const saved = await advance(caller, view, {
@@ -495,11 +497,22 @@ async function clearOwed(caller: Caller, view: View, which: (owed: TaskEdit) => 
   throw new Stop({ code: 'jira-down', left: left as JiraEdit[], text: `An earlier save left something in Jira that still can't be put back. Please check: ${left.map((e) => `${e.task} (${editText(e, names)})`).join('; ')}.` });
 }
 
-/** The dates just saved are the agreed ones now, so they don't count as a slip. */
-async function agreeDates(caller: Caller, view: View, edits: RescueRecord['edits']) {
-  const agreed = { ...view.record.agreed };
-  for (const e of edits) if ((e.field === 'start' || e.field === 'end') && e.to && agreed[e.task]) agreed[e.task] = { ...agreed[e.task]!, [e.field]: e.to };
-  await writePlanRecord(caller.world.store, { ...view.record, agreed, owed: [] });
+type Dates = PlanRecord['agreed'];
+/** The dates people just agreed to, for every task whose date moves with them. Also for one that somebody had already moved in Jira. */
+function newlyAgreed(view: View, record: RescueRecord): { before: Dates; after: Dates } {
+  const before: Dates = {};
+  const after: Dates = {};
+  for (const [task, { start, end, skipped }] of Object.entries(record.chosen!.schedule)) {
+    const known = view.record.agreed[task];
+    if (!known || skipped || view.tasks.get(task)?.status === 'done' || same(known, { start, end })) continue;
+    before[task] = known;
+    after[task] = { start, end };
+  }
+  return { before, after };
+}
+/** From now on a task counts as late when it ends after these. */
+async function agreeDates(caller: Caller, view: View, dates: Dates, more: Partial<PlanRecord> = {}) {
+  await writePlanRecord(caller.world.store, { ...view.record, ...more, agreed: { ...view.record.agreed, ...dates } });
 }
 
 /** Comments and the page. Every step remembers that it is done, so repeating a save fills gaps and repeats nothing. */
@@ -567,7 +580,9 @@ const undo: Handler<'undo'> = async (caller, asked) => {
   }
   const names = namesFrom(toPlan(view));
   const kept = conflicts.map((c) => c.task);
-  await agreeDates(caller, view, record.edits.map(flip).filter((e) => !conflicts.some((c) => c.task === e.task && c.field === e.field)));
+  // Back to what was agreed before, except where somebody has moved on since.
+  const { before = {}, after = {} } = record.agreed ?? {};
+  await agreeDates(caller, view, Object.fromEntries(Object.entries(before).filter(([k]) => !kept.includes(k) && same(view.record.agreed[k], after[k]))));
   const undone = await advance(caller, view, {
     ...rest, stage: 'undone',
     log: [...mine.log, { at, who: caller.person, tasks: kept, text: conflicts.length ? `Undid the save. Left alone, because somebody changed it since: ${conflicts.map((c) => `${c.task} (${c.field})`).join(', ')}.` : 'Undid the save. Jira is as it was before.' }],

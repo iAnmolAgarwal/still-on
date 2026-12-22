@@ -72,6 +72,8 @@ export interface RescueRecord extends Omit<Rescue, 'log'> {
   nudgedAt?: number;
   /** Written by a save. What undo puts back. */
   edits: TaskEdit[];
+  /** Dates a task had to keep before this save, and since. Undo goes back to the first. */
+  agreed?: { before: PlanRecord['agreed']; after: PlanRecord['agreed'] };
   /** Tasks that already have the comment about the save. */
   told: TaskId[];
   /**

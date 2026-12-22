@@ -428,6 +428,34 @@ describe('the same save again', () => {
   });
 });
 
+describe('a date that somebody had moved in Jira themselves', () => {
+  /** Anna moved her own date. Everybody agreed on a way to live with it, so it is the plan now. */
+  const movedByHand = async () => {
+    const l = await launch();
+    l.jira.get('KET-1').due = '2027-01-08';
+    const { noticed } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+    const rescue = await allAgree(l, await asking(l, noticed[0]!));
+    const { rescue: saved, edits } = await ok('save', l.as('boss'), { rescue: rescue.id, version: rescue.version });
+    expect(edits.some((e) => e.task === 'KET-1')).toBe(false);
+    return { l, saved, noticed };
+  };
+
+  it('is not late any more once the plan around it is saved', async () => {
+    const { l } = await movedByHand();
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toEqual([]);
+    expect((await ok('tryslip', l.as('boss'), { plan: l.plan, slip: { task: 'KET-2', days: 0 } })).result.kind).toBe('on-track');
+    // A further delay counts from the date that was agreed.
+    l.jira.get('KET-1').due = '2027-01-11';
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toMatchObject([{ task: 'KET-1', days: 1 }]);
+  });
+
+  it('is late again after the save is undone', async () => {
+    const { l, saved, noticed } = await movedByHand();
+    await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toEqual(noticed);
+  });
+});
+
 it('undoes a save although the same save is asked for once more in the middle', async () => {
   const { l, asked, start } = await agreed();
   const { rescue: saved } = await ok('save', l.as('boss'), asked);
@@ -439,6 +467,17 @@ it('undoes a save although the same save is asked for once more in the middle', 
   expect((await ok('undo', slow, { rescue: saved.id, version: saved.version })).rescue.stage).toBe('undone');
   expect(again).toMatchObject({ ok: false, problem: { code: 'bad-input' } });
   expect(l.jira.snapshot()).toEqual(start);
+});
+
+it('keeps what a failed save left behind when an older save is undone', async () => {
+  const { l, asked } = await agreed();
+  const { rescue: saved } = await ok('save', l.as('boss'), asked);
+  const key = `plan:${l.plan}`;
+  const owed = [{ task: 'KET-5', field: 'end', from: '2027-01-12', to: '2027-01-13' }];
+  await l.store.set(key, { ...(await l.store.get<object>(key)), owed });
+  l.jira.get('KET-5').due = '2027-01-13';
+  await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
+  expect((await l.store.get<{ owed: unknown[] }>(key))!.owed).toEqual(owed);
 });
 
 describe('undo', () => {
