@@ -69,7 +69,7 @@ function toMove(m: Model, o: Option): Move | string {
 /** Sorts out which options can be used, follows their conditions, and names conditions that can't hold. */
 export function checkOptions(m: Model, options: readonly Option[], agreed: ReadonlySet<string> = new Set(), gone: Gone = new Map()): Checked {
   const name = (p: string) => nameOf(m, p);
-  const say = (o: Option) => `"${sayChange(o.change, name)}"`;
+  const say = (o: Option) => `"${o.how || sayChange(o.change, name)}"`;
   const byId = new Map<string, Option>();
   const moves = new Map<string, Move>();
   const why = new Map<string, string>();
