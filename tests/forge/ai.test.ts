@@ -45,6 +45,34 @@ describe('Rovo and outside AI agents', () => {
     for (const r of list.repairs) { expect(r.money).toBe('none written down'); expect(r.kind).not.toContain('money'); }
   });
 
+  it('hear about the plan people were asked about, with their answers, and not about plans that ignore those', async () => {
+    const l = await launch();
+    let plan = '';
+    for (let made = 0, total = 1; made < total;) ({ plan, made, total } = await ok('addSample', l.as('boss'), { projectKey: 'KET' }));
+    const asked = { plan, task: 'Print the boxes', workingDaysLate: 4 };
+    const before: any = await ai.listRepairs(bot(l), asked);
+    await ai.startAsking(bot(l), { ...asked, repair: before.repairs[0].repair, personConfirmed: true });
+    let { rescue } = await ok('readPlan', l.as('boss'), { plan });
+    const first = rescue!.options.find((o) => rescue!.chosen!.options.includes(o.id))!;
+    rescue = (await ok('answer', l.as('boss'), { rescue: rescue!.id, version: rescue!.version, answer: { option: first.id, person: first.ask[0]!, verdict: 'no', reason: 'No time', at: '' } })).rescue;
+    expect(rescue.chosen!.id).not.toBe(before.repairs[0].repair);
+    const read: any = await ai.readRescue(bot(l), { plan });
+    // However the agent asks: with the delay, or without knowing one.
+    for (const question of [asked, { plan }]) {
+      const list: any = await ai.listRepairs(bot(l), question);
+      expect(list).toMatchObject({ ok: true, alreadyAsked: true, currentPlan: { repair: rescue.chosen!.id }, waitingFor: read.waitingFor, changesInCurrentPlan: read.changesInCurrentPlan, answers: read.answers });
+      expect(list.repairs).toBeUndefined();
+      expect(list.next).toContain('Do not offer other plans');
+    }
+    const check: any = await ai.checkSlip(bot(l), asked);
+    expect(check).toMatchObject({ ok: true, dateHolds: false, alreadyAsked: true, currentPlan: { repair: rescue.chosen!.id } });
+    expect(check.next).not.toContain('still-on-list-repairs');
+    // Everybody agrees: an agreed plan is waiting, and that is what the person hears.
+    const agreed = await allAgree({ ...l, as: () => l.as('boss') }, rescue);
+    expect(agreed.stage).toBe('agreed');
+    for (const reply of [await ai.listRepairs(bot(l), asked), await ai.checkSlip(bot(l), asked), await ai.readRescue(bot(l), { plan })] as any[]) expect(reply.next).toMatch(/agreed plan is waiting.*[Ss]ave it to Jira.*drop it/);
+  });
+
   it('ask nobody before a person has said so', async () => {
     const l = await launch();
     const list: any = await ai.listRepairs(bot(l), slip);

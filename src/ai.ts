@@ -74,6 +74,25 @@ async function calculate(caller: Caller, asked: any): Promise<Said | Calculated>
 }
 /** An agent's question takes several calls. They share what they read, so the plan is loaded once. */
 const oneLoad = (caller: Caller): Caller => ({ ...caller, once: new Map() });
+/**
+ * While people are being asked, other plans would ignore what they have answered so far, and nobody could be asked
+ * about them. So an agent hears about the one plan that counts, until somebody saves or drops it.
+ */
+function underWay(found: Found) {
+  const { rescue, plan } = found.ready;
+  if (!rescue || !['asking', 'agreed', 'choosing'].includes(rescue.stage)) return null;
+  const names = namesFrom(plan);
+  return {
+    alreadyAsked: true, askedBecause: `${names.task(rescue.slip.task)} is ${daysText(rescue.slip.days)} late`,
+    ...(rescue.chosen ? { currentPlan: describe(rescue.chosen, [rescue.chosen], everyOption(rescue), names, plan.currency) } : {}),
+    ...state(rescue, names), next: nextFor(rescue),
+  };
+}
+const nextFor = (rescue: Rescue): string => ({
+  asking: `Tell the person who still has to answer. Do not offer other plans: people were already asked about this one, and it takes their answers into account. To compare other plans, the person has to stop asking on the Still On page first. ${NEVER}`,
+  agreed: `Tell the person: everyone said yes, and your agreed plan is waiting. Save it to Jira on the Still On page, or drop it there to look for another one. ${NEVER} Do not offer other plans before that.`,
+  choosing: 'Tell the person: with the answers so far, no plan makes your date. Drop this question on the Still On page to look for another way. Do not offer other plans before that.',
+} as Partial<Record<Rescue['stage'], string>>)[rescue.stage] ?? 'Tell the person where they stand and what they can do now.';
 const head = (c: { plan: string; ready: Found['ready'] }) => ({ note: TYPED_BY_PEOPLE, plan: c.plan, planTitle: clean(c.ready.plan.title, 80), dateToKeep: c.ready.plan.goal.date, ...(c.ready.incomplete ? { warning: c.ready.incomplete } : {}) });
 
 /** Is the date still safe? */
@@ -83,6 +102,8 @@ export async function checkSlip(caller: Caller, asked: any): Promise<Said> {
   const { result } = c.reply;
   const base = { ok: true as const, ...head(c), lateTask: c.names.task(c.task), workingDaysLate: c.days };
   if (result.kind === 'on-track') return { ...base, dateHolds: true, finishes: result.finish, spareWorkingDays: result.spareDays, next: 'Tell the person: your date still holds, and you do not have to change anything.' };
+  const open = underWay(c);
+  if (open) return { ...base, dateHolds: false, finishesWithoutChanges: result.without.finish, workingDaysMissedBy: result.without.daysLate, ...open };
   return {
     ...base, dateHolds: false, finishesWithoutChanges: result.without.finish, workingDaysMissedBy: result.without.daysLate,
     canStillBeSaved: result.kind === 'plans',
@@ -107,8 +128,14 @@ const describe = (repair: Repair, all: Repair[], options: Option[], names: Names
 });
 
 /** The ways to still make the date, with what each one costs. */
-export async function listRepairs(caller: Caller, asked: any): Promise<Said> {
-  const c = await calculate(oneLoad(caller), asked);
+export async function listRepairs(who: Caller, asked: any): Promise<Said> {
+  const caller = oneLoad(who);
+  // First, because a plan people were asked about can be named without knowing any delay.
+  const found = await findPlan(caller, text(asked.plan));
+  if (isSaid(found)) return found;
+  const open = underWay(found);
+  if (open) return { ok: true, ...head(found), ...open };
+  const c = await calculate(caller, asked);
   if (isSaid(c)) return c;
   const { result, options, displaced } = c.reply;
   const base = { ok: true as const, ...head(c), lateTask: c.names.task(c.task), workingDaysLate: c.days };
@@ -162,6 +189,6 @@ export async function readRescue(caller: Caller, asked: any): Promise<Said> {
   const names = namesFrom(plan);
   const late = noticed.map((s) => `${names.task(s.task)}: ${daysText(s.days)} late. ${s.reason ?? ''}`.trim());
   if (!rescue) return { ok: true, ...head(found), rescue: null, noticedLate: late, next: late.length ? 'Nobody has been asked anything yet. Offer to check what the delay does to the date (still-on-check-slip).' : 'Nothing is late and nobody is being asked anything.' };
-  return { ok: true, ...head(found), ...state(rescue, names), noticedLate: late, next: rescue.stage === 'agreed' ? `Tell the person that everybody agreed and that they can save on the Still On page. ${NEVER}` : rescue.stage === 'asking' ? `Tell the person who still has to answer. ${NEVER}` : 'Tell the person where they stand and what they can do now.' };
+  return { ok: true, ...head(found), ...state(rescue, names), noticedLate: late, next: nextFor(rescue) };
 }
 
