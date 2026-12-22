@@ -221,6 +221,32 @@ describe('the sample launch', () => {
     expect(s.jira.issues.size).toBeGreaterThan(10);
   });
 
+  it('can not be finished by somebody who may only look, and gives them nobody to play', async () => {
+    const s = empty();
+    s.jira.person('rob', 'Rob');
+    s.jira.projects.get('KET')!.cant.set('rob', new Set(['CREATE_ISSUES', 'EDIT_ISSUES', 'LINK_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES']));
+    let plan = '';
+    let calls = 0;
+    for (let made = 0, total = 99; made < total; calls++) {
+      expect(await problem('addSample', s.as('rob'), { projectKey: 'KET' })).toMatchObject({ code: 'not-allowed' });
+      // Every request takes a second, so it needs several calls.
+      const slow = s.as('boss');
+      const { http } = slow.world;
+      slow.world = { ...slow.world, http: (r) => { s.clock.now += 1000; return http(r); } };
+      ({ plan, made, total } = await ok('addSample', slow, { projectKey: 'KET' }));
+    }
+    expect(calls).toBeGreaterThan(3);
+    const { plan: read } = await ok('readPlan', s.as('boss'), { plan });
+    const slip = { task: read.tasks.find((t) => t.title === 'Print the boxes')!.id, days: 4 };
+    const { result } = await ok('tryslip', s.as('boss'), { plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    const { rescue } = await ok('startRescue', s.as('boss'), { plan, slip, repair: result.repairs[0]!.id });
+    const option = rescue.options.find((o) => rescue.chosen!.options.includes(o.id))!;
+    const asked = { rescue: rescue.id, version: rescue.version, answer: { option: option.id, person: option.ask[0]!, verdict: 'yes' as const, at: '' } };
+    expect((await problem('answer', s.as('rob'), asked)).code).toBe('not-allowed');
+    expect((await ok('answer', s.as('boss'), asked)).rescue.answers).toHaveLength(1);
+  });
+
   it('leaves nothing behind when it is removed while it is still being added', async () => {
     const s = empty();
     const slow = s.as('boss');

@@ -82,11 +82,12 @@ export async function addSample(caller: Caller, projectKey: unknown, launch?: un
   if (typeof projectKey !== 'string' || !projectKey || projectKey !== caller.projectKey) throw stop('bad-input', 'Open Still On in the project that should get the sample.');
   let state = await store.get<State>(stateKey(projectKey));
   if (state?.removing) throw stop('bad-input', 'The sample is being removed right now. Add it again when that is finished.');
+  // Every time, because somebody else can be the one who goes on with it.
+  const may = await myPermissions(caller, projectKey, ['CREATE_ISSUES', 'EDIT_ISSUES', 'LINK_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES']);
+  const words = { CREATE_ISSUES: 'create', EDIT_ISSUES: 'edit', LINK_ISSUES: 'link', TRANSITION_ISSUES: 'move', DELETE_ISSUES: 'delete' } as const;
+  const missing = (Object.keys(words) as (keyof typeof words)[]).filter((p) => !may.has(p));
+  if (missing.length) throw stop('not-allowed', `To add the sample and remove it again, you need permission to ${missing.map((p) => words[p]).join(', ')} tasks in this project. Try a project where you are an admin.`);
   if (!state) {
-    const may = await myPermissions(caller, projectKey, ['CREATE_ISSUES', 'EDIT_ISSUES', 'LINK_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES']);
-    const words = { CREATE_ISSUES: 'create', EDIT_ISSUES: 'edit', LINK_ISSUES: 'link', TRANSITION_ISSUES: 'move', DELETE_ISSUES: 'delete' } as const;
-    const missing = (Object.keys(words) as (keyof typeof words)[]).filter((p) => !may.has(p));
-    if (missing.length) throw stop('not-allowed', `To add the sample and remove it again, you need permission to ${missing.map((p) => words[p]).join(', ')} tasks in this project. Try a project where you are an admin.`);
     const [me, project] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/myself`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${projectKey}`)]);
     const timeZone = me.timeZone ?? 'UTC';
     const today = dayIn(timeZone, now());
