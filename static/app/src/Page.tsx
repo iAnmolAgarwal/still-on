@@ -81,7 +81,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
         <p className="soft">{adding ? 'This takes a moment. If you leave this page, you can go on from here later.' : 'This takes a moment.'}</p></Alone>;
     }
     case 'own': return setup && <Own backend={backend} setup={setup} made={(id) => void begin(id)} back={() => void begin()} />;
-    case 'start': return <>{notes}<Alone mood="waiting" say="Find out if your date is still on.">
+    case 'start': return <>{notes}<Alone look mood="waiting" say="Find out if your date is still on.">
       <p>Pick the task that is late, and you see which changes could save your date. The people they affect get a question, and Jira changes only when all of them have said yes.</p>
       {screen.problem && <p className="problem" role="alert">{curly(screen.problem.text)}</p>}
       <div className="acts"><Button kind="main" off={!canEdit} onClick={() => void add()}>{screen.problem?.code === 'jira-down' ? 'Go on adding the sample' : 'Try it with a sample launch'}</Button>{canEdit && <Button kind="link" onClick={() => put({ at: 'own' })}>Use your own tasks</Button>}</div>
@@ -89,7 +89,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
       {setup?.cantRemove && <p className="soft">{curly(setup.cantRemove)}</p>}</Alone></>;
     case 'calm': {
       const { plan: p } = screen.read, first = firstTry(p);
-      return frame(<Alone mood="yes" say={`You’re still on for ${dayMonth(p.goal.date)}.`}><p>None of the tasks behind “{curly(p.title)}” is late.</p>
+      return frame(<Alone look mood="yes" say={`You’re still on for ${dayMonth(p.goal.date)}.`}><p>None of the tasks behind “{curly(p.title)}” is late.</p>
         {screen.read.notes?.length ? <details><summary>What Still On had to assume</summary><ul>{screen.read.notes.map((n, i) => <li key={i}>{curly(inTitles(n.text, namesOf(p)))}</li>)}</ul></details> : null}
         {first && <Button kind="main" onClick={async () => { put({ at: 'loading' }); const r = await desk.look(screen.read, first); put(r.ok ? r.data : { at: 'failed', text: r.problem.text, again: () => void open(p.id, demo) }); }}>See what a delay would do</Button>}</Alone>);
     }
@@ -130,7 +130,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
 function Saved({ screen: { read, rescue, edits }, busy, visit, undo }: { screen: Extract<Opened, { at: 'saved' }>; busy: boolean; visit: (url: string) => void; undo: () => Promise<void> }) {
   const names = namesOf(read.plan, rescue.log), until = rescue.record?.undoUntil, open = !until || until > new Date().toISOString();
   return (
-    <Alone mood="yes" say={`You’re still on for ${dayMonth(read.plan.goal.date)}. The new dates are in Jira.`} wide>
+    <Alone look mood="yes" say={`You’re still on for ${dayMonth(read.plan.goal.date)}. The new dates are in Jira.`} wide>
       <table><thead><tr><th scope="col">Task</th><th scope="col">Before</th><th scope="col">Saved in Jira</th></tr></thead>
         <tbody>{rows(edits, read.plan, names).map((r) => <tr key={r.task}><th scope="row">{curly(r.title)}</th><td>{r.was}</td><td>{r.now}</td></tr>)}</tbody></table>
       {read.incomplete && <p className="soft">{curly(read.incomplete)}</p>}

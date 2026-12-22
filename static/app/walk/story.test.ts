@@ -15,7 +15,33 @@ const sees = (s: Shown, text: string | RegExp) => s.app.getByText(text).first().
 const text = async (s: Shown, where = 'body') => (await s.app.locator(where).first().innerText()).replace(/\s+/g, ' ');
 const title = (s: Shown) => text(s, 'h1');
 const pictures = process.env.PICTURES;
-const picture = async (s: Shown, name: string, wait = 800) => { if (!pictures) return; mkdirSync(pictures, { recursive: true }); await s.page.waitForTimeout(wait); const f = s.page.locator('#app'); await f.screenshot({ path: `${pictures}/${name}.png` }); };
+/** Every text on the screen against what lies behind it. 4.5 is what WCAG asks of small text, and here it holds for all of it. */
+const faint: string[] = [];
+const contrast = (s: Shown) => s.app.evaluate(() => {
+  type C = [number, number, number, number];
+  const probe = document.body.appendChild(document.createElement('i')), style = getComputedStyle(document.documentElement);
+  const read = (c: string): C => { const n = c.match(/[\d.]+/g)!.map(Number), k = c.startsWith('color(') ? 255 : 1; return [n[0] * k, n[1] * k, n[2] * k, n[3] ?? 1]; };
+  const named = (name: string): C => { probe.style.color = style.getPropertyValue(`--${name}`); return read(getComputedStyle(probe).color); };
+  const over = (a: C, b: C): C => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1) as C;
+  const light = (c: C) => { const [r, g, b] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (a: C, b: C) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  /** The strip of dawn along the top edge, as far as the page colour lets it through at this height. */
+  const dawn = (y: number): C[] => { const at = [[0, 0], [137, 0.46], [274, 0.86], [380, 1]], i = at.findIndex(([h]) => y <= h), cover = i < 0 ? 1 : i === 0 ? 0 : at[i - 1][1] + (at[i][1] - at[i - 1][1]) * (y - at[i - 1][0]) / (at[i][0] - at[i - 1][0]); return ['dawn-1', 'dawn-2', 'dawn-3'].map((n) => over([...named('page').slice(0, 3), cover] as C, named(n))); };
+  const behind = (e: Element | null, y: number): C[] => {
+    if (!e) return [named('page')];
+    if (e.matches('.btn.main:enabled')) return [named('go'), named('go-low')];
+    if (e.matches('.felt')) { const c = named(['late', 'yes', 'if'].find((x) => e.classList.contains(x)) ?? (e.classList.contains('waiting') ? 'wait' : 'wool')), by = /brightness\(([\d.]+)\)/.exec(getComputedStyle(e, '::before').filter); return [c.map((v, i) => (i < 3 ? Math.min(255, v * Number(by?.[1] ?? 1)) : v)) as C]; }
+    const c = read(getComputedStyle(e).backgroundColor); if (c[3] === 1) return [c];
+    // It shines through the glass cards.
+    return (e.matches('body') ? dawn(y) : behind(e.parentElement, y)).map((b) => over(c, b));
+  };
+  const bad: string[] = [], top = document.querySelector('dialog[open]') ?? document.body;
+  const check = (e: Element, colour: string, what: string) => { const worst = Math.min(...behind(e, e.getBoundingClientRect().top + scrollY).map((b) => ratio(over(read(colour), b), b))); if (worst < 4.5) bad.push(`${worst.toFixed(2)} "${what.trim().slice(0, 40)}"`); };
+  for (const walk = document.createTreeWalker(top, NodeFilter.SHOW_TEXT); walk.nextNode();) { const t = walk.currentNode.textContent!, e = walk.currentNode.parentElement!; if (t.trim() && !e.closest('.hear, option, title') && e.checkVisibility()) check(e, getComputedStyle(e).color, t); }
+  for (const e of top.querySelectorAll('input:not([type=radio],[type=checkbox])')) check(e, getComputedStyle(e, (e as HTMLInputElement).value ? null : '::placeholder').color, `field: ${(e as HTMLInputElement).placeholder}`);
+  probe.remove(); return bad;
+});
+const picture = async (s: Shown, name: string, wait = 800) => { faint.push(...(await contrast(s)).map((x) => `${name}: ${x}`)); if (!pictures) return; mkdirSync(pictures, { recursive: true }); await s.page.waitForTimeout(wait); const f = s.page.locator('#app'); await f.screenshot({ path: `${pictures}/${name}.png` }); };
 
 /**
  * The designer's screens are told apart by their parts, not by their words, so that a better sentence breaks nothing here.
@@ -304,11 +330,32 @@ describe('when something is in the way', () => {
   });
 });
 
-describe('Jira’s look', () => {
-  it('reaches the page: dark when Jira is dark, and like the computer when Jira says so', async () => {
-    const colour = async (colours: 'light' | 'dark' | 'auto', dark: boolean) => { const s = await show(jira(), { colours }, { dark }); await at.start(s); const c = await s.app.evaluate(() => [document.documentElement.dataset.colorMode, getComputedStyle(document.documentElement).backgroundColor]); if (colours === 'dark') { await picture(s, '19 The start page in a dark Jira'); await addSample(s); await picture(s, '51 Plans in a dark Jira'); } await s.close(); return c.join(' '); };
-    const [light, darkMac, dark, autoDay, autoNight] = [await colour('light', false), await colour('light', true), await colour('dark', false), await colour('auto', false), await colour('auto', true)];
-    expect(light).toMatch(/^light/); expect(dark).toMatch(/^dark/); expect([darkMac, autoDay, autoNight]).toEqual([light, light, dark]);
+describe('the look', () => {
+  const colour = (s: Shown) => s.app.evaluate(() => getComputedStyle(document.documentElement).backgroundColor), BLACK = 'rgb(6, 6, 7)', LIGHT = 'rgb(247, 243, 236)';
+  const change = (s: Shown, to: string) => s.app.getByRole('button', { name: `Switch to the ${to} look`, exact: true }).click();
+  it('is black for everybody, whatever the computer looks like', async () => {
+    for (const dark of [false, true]) { const s = await show(jira(), { look: 'black' }, { dark }); await at.start(s); expect(await colour(s)).toBe(BLACK); await s.close(); }
+  });
+  it('can be switched to light and back, is remembered, and is shared with the panel', async () => {
+    const j = jira(five), s = await show(j, { look: 'black' }); await at.start(s);
+    await change(s, 'light'); expect(await colour(s)).toBe(LIGHT); await picture(s, '60 The start page, light');
+    await s.reload(); await at.start(s); expect(await colour(s)).toBe(LIGHT);
+    const p = await s.beside({ task: 'KET-1', look: 'black' }); await p.app.locator('.panel h1').waitFor(); expect(await colour(p)).toBe(LIGHT);
+    await change(s, 'black'); expect(await colour(s)).toBe(BLACK); await expect.poll(() => colour(p)).toBe(BLACK);
+    await s.reload(); await at.start(s); expect(await colour(s)).toBe(BLACK); await s.close();
+  });
+  it('has the same switch on the dashboard', async () => {
+    const s = await show(jira(), { look: 'black' }); await addSample(s); await change(s, 'light'); expect(await colour(s)).toBe(LIGHT); await picture(s, '61 The switch, light'); await change(s, 'black'); expect(await colour(s)).toBe(BLACK); await s.close();
+  });
+  it('is there from the first moment, before the styles and the scripts have come', async () => {
+    for (const look of ['black', 'light'] as const) {
+      const s = await show(jira(), { look }, { slowFiles: 1500 }); await s.page.waitForTimeout(700);
+      expect(await s.app.locator('#root > *').count()).toBe(0);
+      const shot = (await s.page.locator('#app').screenshot()).toString('base64');
+      const light = await s.page.evaluate(async (data) => { const i = new Image(); i.src = `data:image/png;base64,${data}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d')!; x.drawImage(i, 0, 0); return x.getImageData(i.width / 2, i.height / 2, 1, 1).data[0]; }, shot);
+      if (look === 'black') expect(light).toBeLessThan(40); else expect(light).toBeGreaterThan(230);
+      await at.start(s); await s.close();
+    }
   });
   it('fits the narrow page beside Jira’s navigation, without a sideways scrollbar', async () => {
     const j = jira();
@@ -316,4 +363,5 @@ describe('Jira’s look', () => {
   });
 });
 
+it('every text on every screen above can be read well', () => { expect([...new Set(faint)]).toEqual([]); });
 it('nothing was refused by the security policy, no file was missing and no script broke', () => { expect(jiraPage.trouble).toEqual([]); });

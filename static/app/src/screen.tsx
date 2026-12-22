@@ -3,12 +3,14 @@ import { createRoot } from 'react-dom/client';
 import { Safe } from './Bits';
 import type { Backend } from './data';
 import './look/dash/dash.css';
+import { followLook } from './look/dash/Look';
 import { Failed } from './look/dash/States';
 import { Page } from './Page';
 import { Panel } from './Panel';
 import './shell.css';
 
 export const reload = () => location.reload();
+followLook();
 export const root = createRoot(document.getElementById('root')!);
 export function draw(backend: Backend) {
   const { task } = backend.here;

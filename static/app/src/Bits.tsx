@@ -2,6 +2,7 @@
 import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from 'react';
 import type { Call } from './look/core';
 import type { Status } from './look/dash/model';
+import { Look } from './look/dash/Look';
 import { Face, Logo } from './look/dash/ui';
 
 const DOING: Partial<Record<Call, string>> = {
@@ -16,8 +17,8 @@ export function Waiting({ call }: { call: Call | null }) {
 }
 
 /** One card in the middle, the way the designer's empty and error pages look. */
-export const Alone = ({ mood, say, wide, children }: { mood: Status; say: string; wide?: boolean; children: ReactNode }) => (
-  <main className="dash alone"><section className={`card${wide ? ' roomy' : ''}`}><Logo /><div className="felt" aria-hidden="true"><Face mood={mood} /></div><h1>{say}</h1>{children}</section></main>);
+export const Alone = ({ mood, say, wide, look, children }: { mood: Status; say: string; wide?: boolean; /** Where people stay for a while, they can change the look. */ look?: boolean; children: ReactNode }) => (
+  <main className="dash alone"><section className={`card${wide ? ' roomy' : ''}`}><div className="line1"><Logo />{look && <Look />}</div><div className="felt" aria-hidden="true"><Face mood={mood} /></div><h1>{say}</h1>{children}</section></main>);
 
 /** A screen that breaks shows something useful in its place, never an empty page. */
 export class Safe extends Component<{ instead: ReactNode; children: ReactNode }, { broken: boolean }> {

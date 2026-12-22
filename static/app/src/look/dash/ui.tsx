@@ -12,6 +12,7 @@ const PATHS = {
   coin: <><circle cx="10" cy="10" r="7" /><path d="M12.5 7.400a3.300 3.300 0 1 0 0 5.200M6.5 9.200h4M6.5 11h4" /></>,
   steps: <path d="M3 4.5h6M6 10h6M11 15.5h6" />, compare: <path d="M4 3.5v13M10 3.5v13M16 3.5v13" />, late: <><circle cx="10" cy="10" r="7" /><path d="M10 6v4.700M10 13.600v.1" /></>,
   dash: <path d="M5 10h10" />, sum: <path d="M4 7h12M4 13h12" />, send: <path d="M3.5 10h12M11 5.5l4.5 4.5-4.5 4.5" />, lock: <><rect x="4.5" y="9" width="11" height="8" rx="2" /><path d="M7 9V6.5a3 3 0 0 1 6 0V9" /></>,
+  sun: <><circle cx="10" cy="10" r="3.4" /><path d="M10 2.200v1.800M10 16v1.800M2.200 10h1.800M16 10h1.800M4.500 4.500l1.300 1.300M14.200 14.200l1.300 1.300M4.500 15.500l1.300-1.300M14.200 5.800l1.300-1.300" /></>, moon: <path d="M16.500 11.800A7 7 0 0 1 8.200 3.500a7 7 0 1 0 8.300 8.300z" />,
   undo: <path d="M7 4.5L3.5 8 7 11.5M4 8h7.500a4 4 0 0 1 0 8H8" />, no: <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />, save: <path d="M10 3v9M6 8.5l4 4 4-4M4 16.5h12" />, log: <path d="M4 5h.1M4 10h.1M4 15h.1M8 5h8.5M8 10h8.5M8 15h8.5" />,
 } satisfies Record<string, ReactNode>;
 export type IconName = keyof typeof PATHS;
@@ -46,5 +47,5 @@ export function Tile({ icon, label, figure, of, note, tone }: { icon: IconName; 
 export const Button = ({ kind = 'quiet', off, children, ...more }: { kind?: 'main' | 'quiet' | 'line' | 'ghost' | 'link'; off?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) =>
   <button type="button" className={`btn ${kind}`} {...more} disabled={off}>{children}</button>;
 export const Avatar = ({ name, status }: { name: string; status: Status }) => <i className={`avatar ${status}`} aria-hidden="true">{name.charAt(0)}</i>;
-/** The logo is a name, not a control. The page shows the one that suits Jira's light or dark look. */
+/** The logo is a name, not a control. The page shows the one that suits its look. */
 export const Logo = () => <><img className="logo day" src={day} alt="Still On" /><img className="logo night" src={night} alt="Still On" /></>;

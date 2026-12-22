@@ -7,6 +7,7 @@ import { called, capital, inTitles, list, longDay, namesOf, price, shortDay, who
 import { Answers } from './Answers';
 import { Changes } from './Changes';
 import { AnswerFor, DemoStrip } from './Demo';
+import { Look } from './Look';
 import { Ideas, ideaKey, ideasTitle, OfferSheet, PickIdea, type Offered } from './Ideas';
 import { chainOf, chartOf, factsOf, ideasOf, keyOf, openRows, peopleOf, withOthers } from './model';
 import { Pick, Plans } from './Plans';
@@ -133,7 +134,7 @@ export function Dashboard({ world, open, slip: first, me, reply, passes, visit, 
     <main className={`dash ${asked ? 'asked' : 'choose'}${ideas.length ? ' open' : ''}`} aria-busy={!live}>
       <div className="left">
         <section className="card head" aria-label="Where the date stands">
-          <div className="line1"><Logo /><p className="name">{curly(plan.title)}{demo && <b>Sample</b>}</p>
+          <div className="line1"><Logo /><p className="name">{curly(plan.title)}{demo && <b>Sample</b>}</p><Look />
             <p className={`jira${saved ? ' saved' : ''}`}><Icon name={saved ? 'check' : 'lock'} size={15} />{saved ? 'Jira has your new dates' : stage === 'agreed' ? 'Jira still has your old dates' : undone ? 'Jira has your old dates again' : 'Your dates in Jira haven’t changed'}</p></div>
           <h1>{head}</h1>
           {no && stage === 'asking' && <p className="partial news">{no.text}</p>}

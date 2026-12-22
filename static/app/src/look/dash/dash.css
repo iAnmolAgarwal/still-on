@@ -1,24 +1,27 @@
 @font-face{font-family:DashSans;src:url(fonts/sn-pro-latin-wght-normal.woff2) format('woff2');font-weight:200 900;font-display:block}
 
 /*
- * Every colour on the page is in this list and nowhere else. Another look is another short list like the evening one below.
+ * Every colour on the page is in these lists and nowhere else. Black and light have a short list each.
  * A status colour means that status and nothing else: tangerine is late, green is agreed, lilac is "yes, if", yellow is waiting, undyed wool has not been asked.
  * The three dawn colours belong to the strip of morning light along the top edge. Only the logo may use a gradient like it.
  */
-:root{color-scheme:light;
+/* These mean the same in both looks: the wool, and what lies on it. */
+:root{
+ --late:#ff803e;--yes:#72c79a;--if:#b4adfa;--wait:#ffda75;--wool:#f1e3ce;--on-fill:#231a16;--dent:#1a120f;--dent-low:#54433a;--on-fill-soft:#3f332b;--press:#ffffff8c}
+/* Black is what everybody sees first, whatever Jira looks like. */
+:root{color-scheme:dark;
+ --page:#060607;--page-clear:#06060700;--dawn-1:#231d49;--dawn-2:#3a1c2f;--dawn-3:#3d2614;--beam:#ffffff05;--beam-clear:#ffffff00;
+ --card:#111013;--glass:#111013cc;--rim:#29272d;--hair:#00000059;--shade:#00000066;--shade-deep:#000000a6;
+ --ink:#f7f4ef;--soft:#aaa5ad;--line:#232127;--tint:#1d1b20;--sand:#48444c;--bark:#8f8994;--picked:#1a181d;--field:#0b0a0d;--edge:#716c77;--dash:#504b56;--veil:#000000b8;--focus:#c5bfff;
+ --groove:#050506;--go:#ffffff;--go-low:#e9e5df;--go-ink:#111013;--go-rim:#ffffffb3;--go-off:#2a282e;--go-off-ink:#aaa5ad;
+ --late-tint:#3b1c0e;--late-ink:#ffb48c;--yes-tint:#12331f;--yes-ink:#97e0b9;--if-tint:#29254f;--if-ink:#d3ceff;--if-line:#8f86dc;--wait-tint:#3a2e0d;--wait-ink:#ffe19a}
+/* The light one, for whoever switches to it. */
+:root[data-look=light]{color-scheme:light;
  --page:#f7f3ec;--page-clear:#f7f3ec00;--dawn-1:#c1b8ff;--dawn-2:#ffd0de;--dawn-3:#ffd49a;--beam:#69452c0b;--beam-clear:#69452c00;
  --card:#fffdf8;--glass:#fffdf89e;--rim:#fff;--hair:#69452c1a;--shade:#69452c24;--shade-deep:#69452c52;
  --ink:#231a16;--soft:#675b52;--line:#e8dfd3;--tint:#f1ebe1;--sand:#d9cebf;--bark:#8f8175;--picked:#f8f3ea;--field:#fffdf8;--edge:#b5a899;--dash:#c9bdae;--veil:#231a1680;--focus:#4a43c9;
  --groove:#ebe3d8;--go:#3a2d26;--go-low:#1d1511;--go-ink:#fffdf8;--go-rim:#ffffff3d;--go-off:#e4dbcf;--go-off-ink:#675b52;
- --late:#ff803e;--late-tint:#ffe6d8;--late-ink:#a63600;--yes:#72c79a;--yes-tint:#d9f1e2;--yes-ink:#17603c;--if:#b4adfa;--if-tint:#e7e4ff;--if-ink:#41379e;--if-line:#a39bf0;--wait:#ffda75;--wait-tint:#fff0c4;--wait-ink:#644700;--wool:#f1e3ce;
- --on-fill:#231a16;--dent:#1a120f;--dent-low:#54433a;--on-fill-soft:#3f332b;--press:#ffffff8c}
-/* The evening. Forge puts this attribute on the page when Jira itself is dark. The computer's own setting is left out on purpose. */
-html[data-color-mode=dark]{color-scheme:dark;
- --page:#17100d;--page-clear:#17100d00;--dawn-1:#3a2f5c;--dawn-2:#57303c;--dawn-3:#5e3d22;--beam:#ffcf9a09;--beam-clear:#ffcf9a00;
- --card:#251b16;--glass:#251b16b3;--rim:#4a3a30;--hair:#00000059;--shade:#00000059;--shade-deep:#00000099;
- --ink:#fbeedd;--soft:#cbb9a8;--line:#3b2e26;--tint:#33271f;--sand:#5a493d;--bark:#a8937f;--picked:#33271f;--field:#1d1511;--edge:#8f7a69;--dash:#6d5a4c;--veil:#000000a6;--focus:#c5bfff;
- --groove:#17100d;--go:#fff3e0;--go-low:#ecd9bf;--go-ink:#231a16;--go-rim:#ffffffb3;--go-off:#3e3027;--go-off-ink:#cbb9a8;
- --late-tint:#4b2716;--late-ink:#ffb48c;--yes-tint:#1b3f2d;--yes-ink:#97e0b9;--if-tint:#35305f;--if-ink:#d3ceff;--if-line:#8f86dc;--wait-tint:#473913;--wait-ink:#ffe19a}
+ --late-tint:#ffe6d8;--late-ink:#a63600;--yes-tint:#d9f1e2;--yes-ink:#17603c;--if-tint:#e7e4ff;--if-ink:#41379e;--if-line:#a39bf0;--wait-tint:#fff0c4;--wait-ink:#644700}
 
 *{box-sizing:border-box}
 html{background:var(--page)}
@@ -44,8 +47,8 @@ h2{font-size:16px;font-weight:700;line-height:1.3}
 
 /* Where the date stands */
 .head,.next{background:var(--glass)}.head{padding:12px 18px 14px}
-/* The logo is a name, not a control: it has no pointer and nothing happens on hover. Dark Jira gets the light letters. */
-.line1{display:flex;align-items:center;gap:12px;min-height:28px}.logo{display:block;width:auto;height:25px;cursor:default;user-select:none}.logo.night,[data-color-mode=dark] .logo.day{display:none}[data-color-mode=dark] .logo.night{display:block}
+/* The logo is a name, not a control: it has no pointer and nothing happens on hover. The black look gets the light letters. */
+.line1{display:flex;align-items:center;gap:12px;min-height:28px}.logo{display:block;width:auto;height:25px;cursor:default;user-select:none}.logo.day,[data-look=light] .logo.night{display:none}[data-look=light] .logo.day{display:block}
 .name{display:flex;align-items:center;gap:9px;padding-left:12px;border-left:1.5px solid var(--sand);line-height:1.5;font-size:14px;font-weight:600}
 .name b{padding:1px 8px;border-radius:20px;border:1px solid var(--edge);color:var(--soft);font-size:13px;font-weight:600;line-height:1.3}
 h1{margin-top:5px;font:700 27px/1.2 DashSans,system-ui,sans-serif;letter-spacing:-.012em}
@@ -67,9 +70,11 @@ h1{margin-top:5px;font:700 27px/1.2 DashSans,system-ui,sans-serif;letter-spacing
 
 /* Undyed wool is nearly as light as the card, so it gets a soft shadow all around. */
 .felt:not(.late,.yes,.if,.waiting){box-shadow:0 0 5px var(--shade),4px 9px 16px -7px var(--shade-deep)}
-/* Once everybody has agreed, their wool is paler, so the date is the one strong thing again. In the evening all wool is a little darker. */
+/* Once everybody has agreed, their wool is paler, so the date is the one strong thing again. On black all wool is a little darker. */
 .felt:before{transition:filter .5s}.settled .felt:before{filter:saturate(.5) brightness(1.15)}
-[data-color-mode=dark] .felt:before{filter:brightness(.93)}[data-color-mode=dark] .settled .felt:before{filter:saturate(.6) brightness(.86)}
+:root:not([data-look=light]) .felt:before{filter:brightness(.93)}:root:not([data-look=light]) .settled .felt:before{filter:saturate(.6) brightness(.86)}
+/* On black the loosest hairs would draw a thin box around the wool. They fade out there, and the wool keeps its soft edge. */
+:root:not([data-look=light]) .felt:before{clip-path:inset(2px round 22px);mask:linear-gradient(#0000 1.5px,#000 4.5px calc(100% - 4.5px),#0000 calc(100% - 1.5px)) intersect,linear-gradient(90deg,#0000 1.5px,#000 4.5px calc(100% - 4.5px),#0000 calc(100% - 1.5px))}
 
 /* The date on a line, and the people under it */
 .rows{display:grid;grid-template-columns:84px minmax(0,1fr);align-items:center}

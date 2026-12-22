@@ -22,8 +22,10 @@ f.style.width = h.width + 'px'; f.src = '/app/3f2a/dev/index.html?' + location.h
 setInterval(() => { const b = f.contentDocument && f.contentDocument.body; if (!b) return; const n = b.offsetHeight; if (n + 'px' !== f.style.height && n) { f.style.height = n + 'px'; window.heights.push(n); } }, 60);
 </script></body></html>`;
 
-export interface Where { person?: string; project?: string; task?: string; width?: number; colours?: 'light' | 'dark' | 'auto'; launch?: string }
-export interface Shown { page: Page; app: Frame; went: string[]; heights(): Promise<number[]>; reload(): Promise<void>; close(): Promise<void> }
+export interface Where { person?: string; project?: string; task?: string; width?: number; look?: 'light' | 'black'; launch?: string }
+/** npm run walk goes through the black look, npm run walk:light through the light one. */
+const LOOK = process.env.LOOK === 'light' ? 'light' : 'black', WIDTH = Number(process.env.WIDTH ?? 1200);
+export interface Shown { page: Page; app: Frame; went: string[]; heights(): Promise<number[]>; /** Another frame of the same app in the same browser. */ beside(where: Where): Promise<Shown>; reload(): Promise<void>; close(): Promise<void> }
 
 const shell = () => {
   if (process.env.CHROME) return process.env.CHROME;
@@ -47,15 +49,13 @@ export async function host() {
   /** Everything that went wrong in any page: refused files, broken scripts, missing pictures. */
   const trouble: string[] = [];
 
-  async function show(jira: Jira, where: Where = {}, { wait = 0, dark = false, expectErrors = false } = {}): Promise<Shown> {
+  async function show(jira: Jira, where: Where = {}, { wait = 0, dark = false, expectErrors = false, slowFiles = 0 } = {}): Promise<Shown> {
     browser ??= await chromium.launch({ executablePath: shell() });
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: dark ? 'dark' : 'light', timezoneId: 'Europe/Berlin' });
-    const page = await context.newPage(), went: string[] = [], { person = 'boss', project = 'KET', task, width = task ? 340 : 1200, colours = 'light', launch } = where;
-    page.setDefaultTimeout(8000);
-    if (!expectErrors) { page.on('pageerror', (e) => trouble.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') trouble.push(m.text()); }); }
-    page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) trouble.push(`${r.status()} ${r.url()}`); });
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: Number(process.env.SCALE ?? 1), colorScheme: dark ? 'dark' : 'light', timezoneId: 'Europe/Berlin' });
+    const went: string[] = [];
     await context.clock.install({ time: new Date(`${TODAY}T09:00:00Z`) });
-    await context.exposeFunction('stillOnInvoke', async (name: string, payload: unknown) => {
+    if (slowFiles) await context.route('**/assets/**', async (r) => { await new Promise((done) => { setTimeout(done, slowFiles); }); await r.continue(); });
+    await context.exposeFunction('stillOnInvoke', async (name: string, payload: unknown, { person, project, task }: { person: string; project: string; task?: string }) => {
       if (wait) await new Promise((done) => { setTimeout(done, wait); });
       try { return { back: await jira.ask(person, name, payload, { project, task }) }; } catch (error) { return { error: String(error) }; }
     });
@@ -63,25 +63,32 @@ export async function host() {
     await context.addInitScript(() => {
       if (!location.pathname.startsWith('/app/')) return;
       const w = window as any, here = JSON.parse(decodeURIComponent(location.search.slice(1)));
+      // Somebody who has chosen the light look on an earlier visit.
+      if (here.look === 'light' && localStorage.getItem('still-on:look') === null) localStorage.setItem('still-on:look', 'light');
       document.addEventListener('securitypolicyviolation', (e) => { console.error(`refused by the security policy: ${e.violatedDirective} ${e.blockedURI} ${e.sample}`); });
       w.__bridge = { callBridge: async (what: string, data: any) => {
         if (what === 'getContext') return { accountId: here.person, siteUrl: 'https://one.atlassian.net', locale: 'en-US', moduleKey: here.task ? 'still-on-task' : 'still-on-page', extension: { type: here.task ? 'jira:issueContext' : 'jira:projectPage', project: { key: here.project }, ...(here.task ? { issue: { key: here.task } } : {}), location: `https://one.atlassian.net/jira/apps/x${here.launch ? `?launch=${here.launch}` : ''}` } };
-        if (what === 'enableTheming') { document.documentElement.setAttribute('data-theme', 'dark:dark light:light'); document.documentElement.setAttribute('data-color-mode', here.colours); return undefined; }
         if (what === 'navigate') return w.stillOnWent(data.url, data.type);
         if (what !== 'invoke') throw new Error(`The made-up bridge doesn't know ${what}.`);
-        const r = await w.stillOnInvoke(data.functionKey, data.payload);
+        const r = await w.stillOnInvoke(data.functionKey, data.payload, here);
         if (r.error) throw new Error(r.error);
         return r.back;
       } };
     });
-    const open = async () => { await page.goto(`${base}/jira#${encodeURIComponent(JSON.stringify({ person, project, task, width, colours, launch }))}`); };
-    await open();
-    const frame = async () => { const f = page.frames().find((x) => x.url().includes('/app/')) ?? await page.waitForEvent('framenavigated', (x) => x.url().includes('/app/')); return f; };
-    const shown: Shown = {
-      page, went, app: await frame(), heights: () => page.evaluate(() => (window as any).heights),
-      async reload() { await page.reload(); shown.app = await frame(); }, close: () => context.close(),
+    const visit = async ({ person = 'boss', project = 'KET', task, width = task ? 340 : WIDTH, look = LOOK, launch }: Where): Promise<Shown> => {
+      const page = await context.newPage();
+      page.setDefaultTimeout(8000);
+      if (!expectErrors) { page.on('pageerror', (e) => trouble.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') trouble.push(m.text()); }); }
+      page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) trouble.push(`${r.status()} ${r.url()}`); });
+      await page.goto(`${base}/jira#${encodeURIComponent(JSON.stringify({ person, project, task, width, look, launch }))}`, { waitUntil: slowFiles ? 'commit' : 'load' });
+      const frame = async () => page.frames().find((x) => x.url().includes('/app/')) ?? await page.waitForEvent('framenavigated', (x) => x.url().includes('/app/'));
+      const shown: Shown = {
+        page, went, app: await frame(), heights: () => page.evaluate(() => (window as any).heights), beside: visit,
+        async reload() { await page.reload(); shown.app = await frame(); }, close: () => context.close(),
+      };
+      return shown;
     };
-    return shown;
+    return visit(where);
   }
   return { show, trouble, async close() { await browser?.close(); server.close(); } };
 }
