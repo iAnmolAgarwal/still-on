@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.log
+.env*
+.DS_Store
+preview-dist/
+
+# Other people's designs, kept on this computer only
+design/refs/
+# Local tool folders
+.forge/
