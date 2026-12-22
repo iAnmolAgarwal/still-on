@@ -22,6 +22,9 @@ interface Limits {
 /** Combos are counted by adding powers of two, which stays exact up to here. */
 const MOST_OPTIONS = 50;
 
+/** Keeping track of one more combo takes about as long as giving 40 tasks a date. */
+const STEP_OF_SEARCH = 40;
+
 export type Order = 'cheapest' | 'fewest-people';
 
 /**
@@ -48,13 +51,14 @@ export class Space {
     private readonly yes: ReadonlyMap<string, ReadonlySet<PersonId>>,
     /** One more change that is always made, to ask "what if". */
     private readonly extra: readonly Move[] = [],
-    private readonly effort = new Effort(),
+    readonly effort = new Effort(),
   ) {
     if (usable.length > MOST_OPTIONS) {
       throw new PlanError('too-many-options', `There are ${usable.length} options for this plan. More than ${MOST_OPTIONS} can't be checked completely. Remove some first.`);
     }
     this.items = [...usable];
     this.schedule = new Scheduler(m, effort);
+    effort.used += usable.length * m.tasks.length;
     const moves = this.items.map((u) => u.move);
     this.all = this.schedule.allOf(moves);
     this.allButSkips = this.schedule.allOf(moves.filter((v) => v.kind !== 'skip'));
@@ -208,6 +212,7 @@ export class Space {
         const set = this.add(node.set, j);
         if (!set || met.has(this.key(set))) continue;
         met.add(this.key(set));
+        this.effort.used += STEP_OF_SEARCH;
         const next = this.node(set);
         if (next.hurt >= below) continue;
         this.load(set);

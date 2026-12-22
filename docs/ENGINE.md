@@ -31,7 +31,7 @@ These rules decide what "a plan that works" means. They are product decisions, s
 - `possible` is how many combinations the usable options allow under rules 14 and 16, including "change nothing".
 - `checked` is how many of them were looked at one by one. The rest were ruled out in groups. When a combination fails, the engine works out which tasks make it fail. Adding options that touch none of those tasks fails for the same reason, so those are not tried. The others left out cost more than a repair that works, or miss the date even if every option is used at once and nobody is ever busy.
 
-The search counts its work, not the time, so a plan gets the same answer on a slow machine as on a fast one. If the work runs out before the proof is done, the answer is the error `too-many-options`. If only the extra questions below run out of work, the proven answer is given with `questionsCut`.
+The search counts its work, not the time, so a plan gets the same answer on a slow machine as on a fast one. If the work runs out before the proof is done, the answer is the error `too-many-options`. If only the extra questions below run out of work, the proven answer is given with `questionsCut`. `nearMisses` are examples, not part of the proof, so there may be fewer of them on a very large plan.
 
 ## Questions worth asking
 

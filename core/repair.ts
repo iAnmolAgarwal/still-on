@@ -16,10 +16,15 @@ export interface Question {
   answers?: Answer[];
 }
 
-/** About a second on a laptop. Past it the answer is an honest "too many options", not a page that hangs. */
-const MOST_WORK = 12_000_000;
+/**
+ * At most about a second on a laptop, so a server that is several times slower still answers in a few seconds.
+ * Past it the answer is an honest "too many options", not a page that hangs.
+ */
+const MOST_WORK = 6_000_000;
 /** For the questions that come with an answer. Running out only makes that list shorter, and it says so. */
-const MOST_WORK_ON_QUESTIONS = 4_000_000;
+const MOST_WORK_ON_QUESTIONS = 1_500_000;
+/** For the examples of cheaper sets that nearly worked. Running out only means fewer to choose from. */
+const MOST_WORK_ON_EXAMPLES = 1_500_000;
 
 /** Finds the cheapest ways to still make the date, or proves there is none. ENGINE.md has the rules. */
 export function repair({ plan, slips, options = [], answers = [] }: Question): RepairResult {
@@ -199,6 +204,7 @@ function prove(space: Space, shown: Combo, cheapest: Combo | null): Omit<Proof, 
   });
 
   // Single options, pairs, and the shown set with one option swapped: the things a person would think of.
+  const enough = space.effort.used + MOST_WORK_ON_EXAMPLES;
   const tries: number[][] = [];
   items.forEach((_, a) => {
     tries.push([a]);
@@ -209,6 +215,7 @@ function prove(space: Space, shown: Combo, cheapest: Combo | null): Omit<Proof, 
   const seen = new Set<string>();
   const near: { set: Combo; soonest: number }[] = [];
   for (const t of tries) {
+    if (space.effort.used > enough) break;
     const set = space.close(t);
     if (!set || seen.has(set.join())) continue;
     seen.add(set.join());
@@ -220,13 +227,18 @@ function prove(space: Space, shown: Combo, cheapest: Combo | null): Omit<Proof, 
   }
   const cost = (a: Combo, b: Combo) => space.compare(space.node(a), space.node(b), 'cheapest');
   near.sort((a, b) => a.soonest - b.soonest || cost(a.set, b.set));
-  const useful = near.slice(0, 80).map(({ set }) => ({ set, ...outcome(set) }))
+  const useful: ({ set: Combo } & Outcome)[] = [];
+  for (const { set } of near.slice(0, 80)) {
+    if (space.effort.used > enough) break;
+    const own = outcome(set);
     // An option that makes no difference to a set only blurs the explanation.
-    .filter(({ set, late, because }) => set.every((i) => {
+    const allMatter = set.every((i) => {
       const less = outcome(space.without(set, i));
-      return less.late > late || (less.late === late && less.because !== because);
-    }))
-    .sort((a, b) => a.late - b.late || cost(a.set, b.set));
+      return less.late > own.late || (less.late === own.late && less.because !== own.because);
+    });
+    if (allMatter) useful.push({ set, ...own });
+  }
+  useful.sort((a, b) => a.late - b.late || cost(a.set, b.set));
   const kinds = new Set<Reason>();
   const first = useful.filter((u) => !kinds.has(u.because) && kinds.add(u.because));
   const picked = new Set([...first, ...useful].slice(0, Math.max(3, first.length)));
@@ -264,22 +276,38 @@ function attempt(search: () => Found | null): Found | null | 'unknown' {
   }
 }
 
+/** The fewest days for which the date is not out of reach from the start, or null. More days never make it worse. */
+function firstHopeful(ask: (days: number) => Space, most: number): number | null {
+  if (most < 1 || !ask(most).hopeful()) return null;
+  let low = 1;
+  let high = most;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (ask(middle).hopeful()) high = middle;
+    else low = middle + 1;
+  }
+  return low;
+}
+
 function openTasks(m: Model): { t: number; left: number }[] {
   return m.order.map((t) => ({ t, left: Math.max(1, m.length[t] - m.worked[t]) })).filter(({ left }) => left > 1);
 }
 
 function findWouldHelp(m: Model, usable: Usable[], allowed: number[], yes: Map<string, Set<PersonId>>, refused: Map<TaskId, number>): Questions {
   const effort = new Effort(MOST_WORK_ON_QUESTIONS);
-  const tasks = openTasks(m)
-    .map(({ t, left }) => ({ t, most: Math.min(left - 1, (refused.get(m.ids[t]) ?? Infinity) - 1), ask: whatIf(m, usable, allowed, yes, effort, t) }))
-    .filter(({ most, ask }) => most > 0 && ask(most).hopeful());
+  const tasks = openTasks(m).flatMap(({ t, left }) => {
+    const most = Math.min(left - 1, (refused.get(m.ids[t]) ?? Infinity) - 1);
+    const ask = whatIf(m, usable, allowed, yes, effort, t);
+    const from = firstHopeful(ask, most);
+    return from === null ? [] : [{ t, from, most, ask }];
+  });
   const longest = Math.max(0, ...tasks.map((x) => x.most));
-  for (let n = 1; n <= longest; n++) {
+  for (let n = Math.min(...tasks.map((x) => x.from)); n <= longest; n++) {
     const hits: WouldHelp[] = [];
-    for (const { t, most, ask } of tasks) {
-      if (n > most || hits.length === 3) continue;
+    for (const { t, from, most, ask } of tasks) {
+      if (n < from || n > most || hits.length === 3) continue;
       const space = ask(n);
-      const way = space.hopeful() ? attempt(() => space.find('cheapest')) : null;
+      const way = attempt(() => space.find('cheapest'));
       if (way === 'unknown') return { list: hits, cut: true };
       if (way) hits.push({ task: m.ids[t], person: m.tasks[t].owner, needDays: n });
     }
@@ -301,9 +329,10 @@ function findWorthAsking(
     const { owner, id } = m.tasks[t];
     if (owner === null || known.has(id) || cut) continue;
     const ask = whatIf(m, usable, allowed, yes, effort, t);
-    for (let n = 1; n <= Math.floor(left / 2); n++) {
+    const most = Math.floor(left / 2);
+    for (let n = firstHopeful(ask, most) ?? Infinity; n <= most; n++) {
       const better = ask(n);
-      const way = better.hopeful() ? attempt(() => better.find('cheapest', { below: hurt })) : null;
+      const way = attempt(() => better.find('cheapest', { below: hurt }));
       if (way === 'unknown') { cut = true; break; }
       if (!way) continue;
       found.push({ task: id, person: owner, needDays: n, hurtThen: better.node(way.set).hurt });
