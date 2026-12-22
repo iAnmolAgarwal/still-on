@@ -6,6 +6,13 @@ import { goal, option, plan, task } from './make';
 const solve = (p: Plan, options: Option[], slips: Slip[] = []): RepairResult => repair({ plan: p, slips, options });
 
 describe('what the result says', () => {
+  it('names another date that the delay itself makes late, also when nothing helps', () => {
+    const p = plan([task('A', 'a', 0, 0)], goal('main', 0, ['A']), { protectedGoals: [{ ...goal('other', 0, ['A']), project: 'Q' }] });
+    const late = [{ goal: 'other', daysLate: 1 }];
+    expect(solve(p, [], [{ task: 'A', days: 1 }])).toMatchObject({ kind: 'impossible', without: { alsoLate: late } });
+    expect(solve(p, [option('x', { kind: 'skip', task: 'A' }, 'a')], [{ task: 'A', days: 1 }])).toMatchObject({ kind: 'plans', without: { alsoLate: late } });
+  });
+
   it('adds up cents exactly', () => {
     const p = plan([task('A', 'a', 0, 2), task('B', 'a', 3, 4, ['A'])], goal('main', 2, ['B']), { currency: 'EUR' });
     const options = [

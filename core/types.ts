@@ -111,16 +111,19 @@ export interface Repair {
 
 export interface LateGoal { goal: string; daysLate: number }
 
+/** What the slip does if nothing is changed. `alsoLate` names the other goals it makes late. */
+export interface Without { finish: Day; daysLate: number; schedule: Schedule; alsoLate?: LateGoal[] }
+
 export type RepairResult =
   | { kind: 'on-track'; finish: Day; spareDays: number; schedule: Schedule;
       /** The main date is safe, but the slip makes these other goals late. */
       alsoLate?: LateGoal[] }
-  | { kind: 'plans'; repairs: Repair[]; without: { finish: Day; daysLate: number; schedule: Schedule }; proof: Proof;
+  | { kind: 'plans'; repairs: Repair[]; without: Without; proof: Proof;
       /** Questions nobody has answered yet that could make the cheapest repair hurt less, best first. */
       worthAsking?: WouldHelp[];
       /** The plans are proven, but there was no time to look for every question. */
       questionsCut?: true }
-  | { kind: 'impossible'; earliest: Day; best: Repair | null; without: { finish: Day; daysLate: number; schedule: Schedule }; wouldHelp: WouldHelp[]; proof: Proof;
+  | { kind: 'impossible'; earliest: Day; best: Repair | null; without: Without; wouldHelp: WouldHelp[]; proof: Proof;
       /** It is proven that no plan works, but there was no time to look for every question. */
       questionsCut?: true };
 

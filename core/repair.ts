@@ -43,7 +43,7 @@ export function repair({ plan, slips, options = [], answers = [] }: Question): R
   const checked = checkOptions(m, standing.options, agreed, standing.gone);
   const usable = strongestFirst(m, checked.usable);
   const space = new Space(m, usable, allowed, standing.yes, [], new Effort(MOST_WORK));
-  const without = { finish: dayOf(m, finish), daysLate: daysLate(m, finish), schedule };
+  const without = { finish: dayOf(m, finish), daysLate: daysLate(m, finish), schedule, ...(alsoLate.length > 0 && { alsoLate }) };
   const refused = refusals(options, answers);
 
   const cheapest = space.find('cheapest');
