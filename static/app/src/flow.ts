@@ -1,8 +1,8 @@
 /** What happens between the calls: opening a plan, adding and removing the sample, and what the dashboard needs to stay calm. No screens here. */
 import type { Backend } from './data';
 import { sleep } from './data';
-import { scheduleFor, type Api, type Call, type Conflict, type JiraEdit, type Problem, type Reply, type Rescue, type Slip } from './look/core';
-import { firstTry } from './look/story';
+import { sampleLaunch, scheduleFor, type Api, type Call, type Conflict, type JiraEdit, type Plan, type Problem, type Reply, type Rescue, type Slip } from './look/core';
+import { chain, firstTry } from './look/story';
 
 export type Read = Api['readPlan']['reply'];
 type Wait = (ms: number) => Promise<void>;
@@ -60,14 +60,21 @@ export async function removeSample({ call }: Pick<Backend, 'call'>, tell: (left:
   }
 }
 
+/** The delay the sample is about, whatever its launch day and however far its tasks are in Jira. The keys are Jira's own, so the title says which task it is. */
+function story(plan: Plan): Slip | null {
+  const { plan: told, slip } = sampleLaunch(plan.today), title = told.tasks.find((t) => t.id === slip.task)?.title, task = chain(plan).find((t) => t.title === title);
+  return task ? { task: task.id, days: slip.days } : null;
+}
+
 /** The delay to show first: what people are being asked about, or else the noticed one that moves the date the most. */
-export function firstSlip(read: Read, demo: boolean): Slip | null {
+export function firstSlip(read: Read, demo: boolean, fresh = false): Slip | null {
   if (read.rescue) return read.rescue.slip;
   const effect = (s: Slip) => { try { return scheduleFor(read.plan, [s]).daysLate; } catch { return 0; } };
   const [worst] = read.noticed.map((slip) => ({ slip, late: effect(slip) })).sort((a, b) => b.late - a.late);
   // The sample starts with its story. In a real project nobody is told that something is late when nothing is.
   if (worst && (worst.late > 0 || !demo)) return worst.slip;
-  return demo ? firstTry(read.plan) : null;
+  // Somebody who asks for another delay has seen the story already.
+  return demo ? (fresh ? null : story(read.plan)) ?? firstTry(read.plan) : null;
 }
 
 /** A saved plan can't be drawn from Jira any more: the dates are new, and a skipped task has left. So this tab keeps the picture people agreed to. */
@@ -120,7 +127,7 @@ export class Desk {
       this.see(read.rescue);
       return p.ok ? { ok: true, data: { at: 'saved', read, rescue: read.rescue, edits: p.data.edits } } : p;
     }
-    const slip = firstSlip(read, demo) ?? (fresh ? firstTry(read.plan) : null);
+    const slip = firstSlip(read, demo, fresh) ?? (fresh ? firstTry(read.plan) : null);
     if (!slip) { this.see(null); return { ok: true, data: { at: 'calm', read } }; }
     return this.look(read, slip);
   }

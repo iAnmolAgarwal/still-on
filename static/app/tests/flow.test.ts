@@ -6,6 +6,7 @@ import { agreement, applyAnswers, type Answer, type Option, type Rescue } from '
 import { chainOf, factsOf, peopleOf, withOthers } from '../src/look/dash/model';
 import { happened } from '../src/look/dash/say';
 import { memory } from '../src/look/preview/memory';
+import { firstTry } from '../src/look/story';
 import { namesOf } from '../src/look/words';
 import { five, jira, ok, TODAY, type Jira } from './real';
 
@@ -254,4 +255,53 @@ describe('a real project', () => {
     expect(JSON.stringify(read)).not.toMatch(/KET-2|Agree the prices/);
     expect(firstSlip(read, false)).toBeNull();
   });
+});
+
+describe('the delay the sample opens with', () => {
+  const told = (o: Opened) => { const { read, slip } = dash(o); return [read.plan.tasks.find((t) => t.id === slip.task)!.title, slip.days]; };
+  const add = async (b: Backend, launch?: string) => { const r = await addSample(b, 'KET', () => undefined, { launch, wait }); if (!r.ok) throw new Error(r.problem.text); return r.data.plan; };
+  const task = (j: Jira, summary: string) => [...j.jira.issues.values()].find((i) => i.summary === summary)!;
+
+  for (const [when, launch] of [['the usual launch day', undefined], ['a launch day in March', '2027-03-18']] as const) {
+    for (const [where, make] of Object.entries(backends)) it(`is its own story on ${where}, with ${when}`, async () => {
+      const b = make(); expect(told(await opened(new Desk(b, box(), {}, 0), await add(b, launch)))).toEqual(['Print the boxes', 4]);
+    });
+  }
+  // Seen in a real project: the artwork was not in progress, and being the longest task it took the story's place.
+  it('is its own story with a launch day in March when the artwork has not been started', async () => {
+    const j = jira(), b = j.at('boss'), plan = await add(b, '2027-03-18'); task(j, 'Box artwork').status = 'todo';
+    expect(firstTry((await ok(b, 'readPlan', { plan })).plan)).toEqual({ task: task(j, 'Box artwork').key, days: 6 });
+    expect(told(await opened(new Desk(b, box(), {}, 0), plan))).toEqual(['Print the boxes', 4]);
+  });
+  // With the usual launch day the artwork should be under way by now. If it isn't, that is a real delay.
+  it('is a real delay when a task should have been started by now and moves the date', async () => {
+    const j = jira(), b = j.at('boss'), plan = await add(b); task(j, 'Box artwork').status = 'todo';
+    expect(told(await opened(new Desk(b, box(), {}, 0), plan))).toEqual(['Box artwork', 1]);
+  });
+  it('is still its own story when that task has been started', async () => {
+    const j = jira(), b = j.at('boss'), plan = await add(b, '2027-03-18');
+    task(j, 'Print the boxes').status = 'doing';
+    expect(told(await opened(new Desk(b, box(), {}, 0), plan))).toEqual(['Print the boxes', 4]);
+  });
+  it.each([['renamed', (j: Jira) => { task(j, 'Print the boxes').summary = 'Print all boxes'; }], ['finished', (j: Jira) => { task(j, 'Print the boxes').status = 'done'; }]])('is another sensible one when that task was %s', async (_, change) => {
+    const j = jira(), b = j.at('boss'), plan = await add(b, '2027-03-18'); change(j);
+    const first = dash(await opened(new Desk(b, box(), {}, 0), plan));
+    expect(first.slip).toEqual(firstTry(first.read.plan)); expect(first.slip.task).not.toBe(task(j, 'Print the boxes')?.key);
+  });
+  it('is a real delay when a task got a later date in Jira and moves the launch', async () => {
+    const j = jira(), b = j.at('boss'), plan = await add(b, '2027-03-18');
+    const pack = task(j, 'Pack 500 kettles'); pack.due = '2027-03-17';
+    const first = dash(await opened(new Desk(b, box(), {}, 0), plan));
+    expect(first.read.noticed.map((s) => s.task)).toContain(pack.key); expect(told(first)[0]).toBe('Pack 500 kettles');
+  });
+});
+
+it('without the right to delete tasks, the sample can be added, removed and added again', async () => {
+  const j = jira((x) => { x.jira.projects.get('KET')!.cant = new Map([['boss', new Set(['DELETE_ISSUES'])]]); }), b = j.at('boss');
+  expect((await ok(b, 'setup', {})).cantRemove).toMatch(/stay in Jira/);
+  await sample(b);
+  const gone = await removeSample(b, () => undefined, { wait });
+  expect(gone.ok && gone.data.note).toMatch(/^The sample is gone from Still On, but 28 sample tasks stay in Jira: KET-1 to KET-28\./);
+  expect(j.jira.issues.size).toBe(28); expect((await ok(b, 'setup', {})).plans).toEqual([]);
+  await sample(b); expect((await ok(b, 'setup', {})).plans).toHaveLength(1);
 });
