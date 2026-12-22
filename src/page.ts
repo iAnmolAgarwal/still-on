@@ -1,5 +1,6 @@
 /** Writes the decision down in Confluence. Confluence is optional: without it, the rescue's own log is the record. */
-import type { Plan } from '../core/types';
+import type { Plan, TaskId } from '../core/types';
+import { tasksIn } from './hide';
 import { ask } from './jira';
 import type { View } from './plan';
 import { path, type Caller } from './ports';
@@ -24,15 +25,25 @@ export function pageBody(record: RescueRecord, plan: Plan, names: Names): string
   ].join('');
 }
 
-const NO_CONFLUENCE = 'No page was written, because Confluence is not connected to Still On or you can\'t add pages there. This log is the record.';
+const why = (reason: string) => ({ why: `No page was written in Confluence, because ${reason}. The history in Still On is the record.` });
+const NO_CONFLUENCE = why("it isn't connected to Still On, or you can't add pages there");
+
+/** Every task the page would name. */
+const named = (record: RescueRecord): TaskId[] => [
+  record.slip.task, ...record.edits.map((e) => e.task), ...record.log.flatMap((l) => l.tasks ?? []),
+  ...everyOption(record).filter((o) => record.chosen?.options.includes(o.id) || record.answers.some((a) => a.option === o.id)).flatMap((o) => tasksIn(o.change)),
+];
 
 export async function recordPage(caller: Caller, view: View, record: RescueRecord, plan: Plan, names: Names): Promise<{ url: string } | { why: string }> {
   const confluence = <T,>(method: 'GET' | 'POST', to: ReturnType<typeof path>, body?: unknown): Promise<T> => ask(caller, 'user', method, to, body, { product: 'confluence' });
+  const { project } = view.record;
+  // The space is for people of this project. They may not be allowed to see the other one.
+  if (named(record).some((k) => (view.tasks.get(k)?.projectKey ?? k.replace(/-\d+$/, '')) !== project)) return why('this plan also changes work in another project, which not everybody in that space may be allowed to see');
   try {
-    // The space that carries the project's key is almost always the project's own. Otherwise the first shared one.
-    const own = await confluence<any>('GET', path`/wiki/api/v2/spaces?keys=${view.record.project}&limit=1`);
-    const space = own.results?.[0] ?? (await confluence<any>('GET', path`/wiki/api/v2/spaces?type=global&status=current&limit=1`)).results?.[0];
-    if (!space) return { why: NO_CONFLUENCE };
+    // Only a space with the project's own key. Any other one can have readers who were never meant to see this.
+    const own = await confluence<any>('GET', path`/wiki/api/v2/spaces?keys=${project}&limit=1`);
+    const space = (own.results ?? []).find((s: any) => s.key === project);
+    if (!space) return why(`you can't see a space there with this project's key, ${project}`);
     // Titles are unique in a space, so the rescue's id in it makes a repeated save fail here instead of writing a second page.
     const page = await confluence<any>('POST', path`/wiki/api/v2/pages`, {
       spaceId: space.id, status: 'current', title: `Decision: ${clean(plan.title, 80)}, ${plan.today} (${record.id.slice(0, 6)})`,
@@ -40,7 +51,7 @@ export async function recordPage(caller: Caller, view: View, record: RescueRecor
     });
     return { url: `${page._links?.base ?? ''}${page._links?.webui ?? ''}` };
   } catch (error) {
-    if (error instanceof JiraRefused) return { why: error.busy ? "Confluence didn't answer, so no page was written. Save again to try once more; nothing in Jira is written twice." : NO_CONFLUENCE };
+    if (error instanceof JiraRefused) return error.busy ? { why: "Confluence didn't answer, so no page was written there. Save again to try once more; nothing in Jira is written twice." } : NO_CONFLUENCE;
     throw error;
   }
 }

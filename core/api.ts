@@ -68,7 +68,8 @@ export interface Api {
   answer: { ask: { rescue: string; version: number; answer: Answer }; reply: { rescue: Rescue; result: RepairResult } & MaybeIncomplete };
   /** Compare with Jira without writing. */
   preview: { ask: { rescue: string }; reply: { edits: JiraEdit[]; conflicts: Conflict[] } };
-  save: { ask: { rescue: string; version: number }; reply: { rescue: Rescue; edits: JiraEdit[] } };
+  /** `note` is a sentence to show when the decision could not be written down in Confluence. */
+  save: { ask: { rescue: string; version: number }; reply: { rescue: Rescue; edits: JiraEdit[]; note?: string } };
   undo: { ask: { rescue: string; version: number }; reply: { rescue: Rescue; conflicts: Conflict[] } };
   /** Asks everybody who hasn't answered once more, at most once an hour. */
   remind: { ask: { rescue: string; version: number }; reply: Rescue };

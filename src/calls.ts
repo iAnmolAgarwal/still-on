@@ -436,6 +436,7 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
   const changed = [...new Set(record.edits.map((e) => e.task))];
   const todo = changed.filter((k) => !record.told.includes(k));
   let next = record;
+  let note: string | undefined;
   if (todo.length || !record.record?.pageUrl) {
     const told: TaskId[] = [];
     await few(todo, async (task) => {
@@ -449,6 +450,7 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
       )).then(() => told.push(task), () => undefined);
     });
     const page = record.record?.pageUrl ? null : await recordPage(caller, view, record, plan, names);
+    if (page && 'why' in page) note = page.why;
     const news = [
       ...(told.length < todo.length ? [`Jira didn't take the comment on ${todo.filter((k) => !told.includes(k)).join(', ')}.`] : []),
       ...(page && 'why' in page && !record.log.some((l) => l.text === page.why) ? [page.why] : []),
@@ -461,7 +463,7 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
       next = (await writeRescue(caller.world.store, wanted, now.getTime())) ?? (await readRescue(caller.world.store, record.id))!;
     }
   }
-  return { rescue: hider(view, everyOption(next)).rescue(next), edits: next.edits as JiraEdit[] };
+  return { rescue: hider(view, everyOption(next)).rescue(next), edits: next.edits as JiraEdit[], ...(note ? { note } : {}) };
 }
 
 const undo: Handler<'undo'> = async (caller, asked) => {

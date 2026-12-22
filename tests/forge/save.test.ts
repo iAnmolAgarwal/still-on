@@ -4,6 +4,8 @@ import { allAgree, asking, launch, ok, problem, say, type Launch } from './launc
 import { START, type Site } from './fake';
 
 const isPut = (key?: string) => (r: { method: string; path: string }) => r.method === 'PUT' && (!key || r.path.endsWith(key));
+/** A Confluence space that belongs to the project. */
+const withSpace = ({ jira }: Site) => { jira.spaces.push({ id: '56', key: 'KET' }); };
 const agreed = async (before?: (s: Site) => void) => {
   const l = await launch(before);
   const start = l.jira.snapshot();
@@ -21,8 +23,8 @@ const agreedOnMore = async (before?: (s: Site) => void) => {
 
 describe('saving', () => {
   it('writes the agreed dates, says on each changed task who agreed, and records the decision', async () => {
-    const { l, asked } = await agreed();
-    const { rescue, edits } = await ok('save', l.as('boss'), asked);
+    const { l, asked } = await agreed(withSpace);
+    const { rescue, edits, note } = await ok('save', l.as('boss'), asked);
     expect(rescue.stage).toBe('saved');
     expect(l.jira.get('KET-1')).toMatchObject({ start: '2027-01-04', due: '2027-01-08' });
     expect(l.jira.get('KET-2')).toMatchObject({ start: '2027-01-11', due: '2027-01-12' });
@@ -31,8 +33,9 @@ describe('saving', () => {
     expect(l.jira.comments('KET-2').at(-1)).toContain('Ben agreed on 2027-01-04: KET-2 \\"Print brochures\\" takes 2 working days less');
     expect(l.jira.comments('KET-1').at(-1)).toContain('Due date: 2027-01-06 → 2027-01-08');
     expect(l.jira.comments('KET-3')).toHaveLength(0);
-    expect(l.jira.pages).toHaveLength(1);
-    expect(rescue.record!.pageUrl).toBe('https://x.test/wiki/spaces/TEAM/pages/9');
+    expect(l.jira.pages).toMatchObject([{ spaceId: '56' }]);
+    expect(rescue.record!.pageUrl).toBe('https://x.test/wiki/spaces/KET/pages/9');
+    expect(note).toBeUndefined();
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toEqual([]);
   });
 
@@ -40,6 +43,25 @@ describe('saving', () => {
     const l = await launch();
     const rescue = await asking(l);
     expect((await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version })).text).toBe('Not everybody has agreed yet. Still to answer: Ben.');
+  });
+
+  it('writes no page where people outside the project could read it, and says so', async () => {
+    const { l, asked } = await agreed();
+    const { rescue, note } = await ok('save', l.as('boss'), asked);
+    expect(l.jira.pages).toEqual([]);
+    expect(rescue.record!.pageUrl).toBeUndefined();
+    expect(note).toBe("No page was written in Confluence, because you can't see a space there with this project's key, KET. The history in Still On is the record.");
+    expect(rescue.log.at(-1)!.text).toBe(note);
+  });
+
+  it("writes no page about another project's tasks, because readers of this project's space may not be allowed to see them", async () => {
+    const l = await launch((s) => { withSpace(s); s.jira.project('FAIR', { name: 'Trade show' }); s.jira.task('FAIR-1', { summary: 'Print banners', assignee: 'ben', start: '2027-01-13', due: '2027-01-14' }); s.jira.task('FAIR-2', { summary: 'Book the stand', assignee: 'ben', start: '2027-01-21', due: '2027-01-22' }); });
+    const { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'x' });
+    const all = await allAgree(l, rescue);
+    const { edits, note } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
+    expect(edits.some((e) => e.task === 'FAIR-1')).toBe(true);
+    expect(l.jira.pages).toEqual([]);
+    expect(note).toContain('also changes work in another project');
   });
 
   it('saves without Confluence, and says so once', async () => {
@@ -316,7 +338,7 @@ describe('the same save again', () => {
   });
 
   it('lets one of two saves at the same moment through', async () => {
-    const { l, asked } = await agreed();
+    const { l, asked } = await agreed(withSpace);
     const replies = await Promise.all([handle('save', l.as('boss'), asked), handle('save', l.as('dan'), asked)]);
     expect(replies.filter((r) => r.ok).length).toBeLessThanOrEqual(2);
     expect(l.jira.get('KET-2').comments.filter((c) => c.properties[0]?.value.tag.startsWith('saved:'))).toHaveLength(1);
@@ -325,7 +347,7 @@ describe('the same save again', () => {
   });
 
   it('adds only the comment that is missing', async () => {
-    const { l, asked } = await agreed();
+    const { l, asked } = await agreed(withSpace);
     l.jira.fail((r) => r.path.includes('KET-1/comment'), { status: 500 }, 1);
     const { rescue } = await ok('save', l.as('boss'), asked);
     expect(rescue.log.at(-2)!.text).toContain("Jira didn't take the comment on KET-1");

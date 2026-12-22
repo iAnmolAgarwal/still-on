@@ -25,7 +25,7 @@ The task sidebar uses `issueContext`, not `issuePanel`, because a panel has to b
 | `storage:app` | Options, answers and what undo needs |
 | `read:space:confluence`, `write:page:confluence` | Write the decision down, if Confluence is there |
 
-Jira is required and Confluence is optional. Without Confluence everything works, and the rescue's own log is the record.
+Jira is required and Confluence is optional. The decision page is written only into a space that has the project's own key, and only if the plan touches no other project. Any other space could have readers who were never meant to see it. Without a page everything works, and the history in Still On is the record.
 
 None of these needs an organisation admin; a site admin can install the app. Teamwork Graph is left out on purpose: its scopes [need an organisation admin](https://developer.atlassian.com/platform/teamwork-graph/limitations-and-considerations/), and an app can't create the goals it would read, so on an empty site it would show nothing.
 

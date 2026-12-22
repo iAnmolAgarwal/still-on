@@ -27,6 +27,8 @@ export class FakeJira {
   people = new Map<string, string>();
   pages: { title: string; body: string; spaceId: string }[] = [];
   confluence = true;
+  /** Only a space with the project's key belongs to the project. The first one is for the whole company. */
+  spaces = [{ id: '55', key: 'TEAM' }];
   linking = true;
   /** New tasks reach the search index only after this many searches, like the real one after some seconds. */
   indexLag = false;
@@ -132,10 +134,10 @@ export class FakeJira {
 
     if (r.product === 'confluence') {
       if (!this.confluence) return no(404);
-      if (url.pathname === '/wiki/api/v2/spaces') return ok({ results: url.searchParams.has('keys') ? [] : [{ id: '55', key: 'TEAM' }] });
+      if (url.pathname === '/wiki/api/v2/spaces') return ok({ results: this.spaces.filter((s) => !url.searchParams.has('keys') || url.searchParams.get('keys')!.split(',').includes(s.key)) });
       if (this.pages.some((p) => p.title === body.title)) return { status: 400, retryAfter: null, body: { errors: [{ status: 400, title: 'A page with this title already exists' }] } };
       this.pages.push({ title: body.title, body: body.body.value, spaceId: body.spaceId });
-      return ok({ id: '9', _links: { base: 'https://x.test/wiki', webui: '/spaces/TEAM/pages/9' } });
+      return ok({ id: '9', _links: { base: 'https://x.test/wiki', webui: `/spaces/${this.spaces.find((s) => s.id === body.spaceId)!.key}/pages/9` } });
     }
     const at = url.pathname.replace('/rest/api/3/', '');
     if (at === 'field') return ok([{ id: 'duedate', name: 'Due date', custom: false, schema: { type: 'date' } }, { id: 'customfield_10999', name: 'Start date', custom: true, scope: { type: 'PROJECT' }, schema: { type: 'date' } }, { id: START, name: 'Startdatum', untranslatedName: 'Start date', custom: true, schema: { type: 'date' } }]);
