@@ -58,9 +58,9 @@ export function asking(rescue: Rescue, blocks: Block[], names: Names, before: st
   // Jira moved on after the last answer, so that answer is no longer the news.
   const lapsed = rescue.log.filter((l) => l.at >= last.at && l.who === 'plan-b' && /no longer counts/.test(l.text));
   if (lapsed.length) {
-    const again = open.filter((p) => lapsed.some((l) => l.text.startsWith(names.person(p)))), have_ = [...agreedBy(rescue)];
-    return { say: 'Jira changed, so', key: `${open.length === 1 ? `${people(open, names)} has` : `${count(open.length)} people have`} to answer${again.length === open.length ? ' again' : ''}.`,
-      why: `${again.length ? `${people(again, names)} agreed before the task changed. ` : ''}${have_.length ? `What ${people(have_, names)} agreed to still counts.` : ''}`.trim() || waiting };
+    const have_ = [...agreedBy(rescue)];
+    return { say: 'Jira changed, so', key: `${open.length === 1 ? `${people(open, names)} has` : `${count(open.length)} people have`} to answer.`,
+      why: `${have_.length ? `What ${people(have_, names)} agreed to still counts.` : ''}`.trim() || waiting };
   }
   if (last.verdict === 'yes') return { say: `${who} said yes.`, key: toGo, why: `${have ? `${have === 1 ? 'One' : capital(count(have))} of the ${all === 1 ? 'one day' : `${count(all)} days`} ${have === 1 ? 'is' : 'are'} won back. ` : ''}${waiting}` };
 

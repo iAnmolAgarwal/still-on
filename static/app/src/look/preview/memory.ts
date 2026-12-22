@@ -124,7 +124,7 @@ export function memory({ today, wait = 0, start = Date.now() }: { today: Day; wa
     const lapsed = k.answers.filter((a) => a.verdict !== 'no' && (touches(a.option) || (a.verdict === 'counter' && changed.has(a.offer.change.task))));
     const moved = notice(r).find((s) => s.task === k.slip.task);
     const log = [...k.log, ...[...changed].map((id) => ({ at: now(), who: 'plan-b' as const, text: `${taskOf(id)} changed in Jira.` })),
-      ...lapsed.map((a) => ({ at: now(), who: 'plan-b' as const, text: `${nameOf(a.person)}'s yes no longer counts, because it was about a task that changed.` }))];
+      ...lapsed.map(() => ({ at: now(), who: 'plan-b' as const, text: `An earlier yes no longer counts, because it was about a task that changed.` }))];
     return { ...k, facts: at, slip: moved ? { ...k.slip, days: moved.days } : k.slip, answers: k.answers.filter((a) => !lapsed.includes(a)), log };
   }
   function editsFor(k: Kept, r: Record_): JiraEdit[] {

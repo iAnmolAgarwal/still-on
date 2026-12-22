@@ -132,7 +132,7 @@ describe('An agent outside Jira', () => {
     await say(l, rescue, 'ben', l.options.print.id, { verdict: 'yes' });
     l.jira.get('KET-2').due = '2027-01-11';
     const { version } = (await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!;
-    expect(JSON.stringify(await problem('save', l.as('boss'), { rescue: rescue.id, version }))).toContain("Ben's yes no longer counts");
+    expect(JSON.stringify(await problem('save', l.as('boss'), { rescue: rescue.id, version }))).toContain("An earlier yes no longer counts");
   });
 
   it('names other tools so that an ending such as _development does no harm', async () => {

@@ -170,7 +170,7 @@ describe('when Jira changes after people agreed', () => {
     expect(why).toMatchObject({ code: 'conflict', conflicts: [{ task: 'KET-3', field: 'start', expected: '2027-01-13', now: '2027-01-12' }] });
     if (why.code !== 'conflict') throw new Error();
     expect(why.latest!.answers.map((a) => a.person)).toEqual(['ben']);
-    expect(why.latest!.log.map((e) => e.text).join('\n')).toContain("Cara's yes no longer counts");
+    expect(why.latest!.log.map((e) => e.text).join('\n')).toContain("An earlier yes no longer counts");
     expect(l.jira.writes().filter((w) => w.method === 'PUT')).toEqual([]);
   });
 

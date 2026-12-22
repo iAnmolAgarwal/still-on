@@ -70,9 +70,10 @@ export function catchUp(record: RescueRecord, view: View, plan: Plan, at: string
   const keys = [...changed];
   // After a change to many tasks at once, a line for each would tell nobody anything.
   const log: RescueRecord['log'] = keys.length > MOST_LINES ? [{ at, who: 'plan-b', tasks: keys, text: `${keys.length} tasks changed in Jira: ${keys.slice(0, MOST_LINES).join(', ')} and ${keys.length - MOST_LINES} more.` }] : keys.map((k) => ({ at, who: 'plan-b', tasks: [k], text: record.facts[k] ? `${names.task(k)} changed in Jira: ${says(record.facts[k], names)} → ${says(now[k], names)}.` : `${names.task(k)} is new in this plan: ${says(now[k], names)}.` }));
+  // No name in what is stored: account ids are all Still On keeps about people, and Jira gives the names when somebody looks.
   for (const a of dropped) {
     const option = optionOf(a)!;
-    log.push({ at, who: 'plan-b', tasks: tasksIn(option.change), text: `${names.person(a.person)}'s yes no longer counts, because it was about a task that changed: ${changeText(option.change, names)}.` });
+    log.push({ at, who: 'plan-b', tasks: tasksIn(option.change), text: `An earlier yes no longer counts, because it was about a task that changed: ${changeText(option.change, names)}.` });
   }
   const gone = new Set(dropped.flatMap((a) => [a.option, ...(a.verdict === 'counter' ? [a.offer.id] : [])]));
   // Whoever has the task now is the one to ask, not whoever had it when the option was written down.

@@ -30,5 +30,5 @@ it('keeps the beginnings the page builds its history from', async () => {
   other.jira.get('KET-2').start = '2027-01-08';
   const why = await problem('save', other.as('boss'), { rescue: open.id, version: open.version });
   const later = 'latest' in why ? why.latest!.log.map((e) => e.text) : [];
-  expect(later.some((t) => t.startsWith("Ben's yes no longer counts"))).toBe(true);
+  expect(later.some((t) => t.startsWith("An earlier yes no longer counts"))).toBe(true);
 });
