@@ -1,8 +1,8 @@
 /** What somebody may see and do whose access ends at one project's border. Dan can't see SEC. */
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
 import type { Site } from './fake';
-import { allAgree, asking, launch, ok, type Launch } from './launch';
+import { allAgree, asking, launch, ok, problem, type Launch } from './launch';
 
 const SECRET = /SEC|merger/i;
 /** A secret merger is as late as the brochures, and has to be signed before the boxes are packed. So a repair needs both. */
@@ -39,4 +39,18 @@ it('does not let somebody who may only look finish a save for others', async () 
   const writes = l.jira.writes().length;
   await handle('save', l.as('dan'), { rescue: rescue.id, version: saved.version });
   expect(l.jira.writes()).toHaveLength(writes);
+});
+
+describe('writing options down', () => {
+  const fair = ({ jira }: Site) => { jira.project('FAIR', { name: 'Trade show', cant: new Map([['cara', new Set(['EDIT_ISSUES'])]]) }); jira.task('FAIR-1', { summary: 'Print banners', assignee: 'ben', start: '2027-01-13', due: '2027-01-14' }); };
+  const option = { task: 'FAIR-1', change: { kind: 'skip' as const, task: 'FAIR-1' }, hurt: 1 as const, loses: '' };
+  it("needs permission on that very task, not only on the plan's own project", async () => {
+    const l = await launch(fair);
+    await ok('readPlan', l.as('boss'), { plan: l.plan });
+    expect(await problem('recordOption', l.as('cara'), option)).toMatchObject({ code: 'not-allowed' });
+    expect((await ok('readTask', l.as('boss'), { task: 'FAIR-1' })).recorded).toEqual([]);
+    const mine = await ok('recordOption', l.as('ben'), option);
+    expect(await problem('forgetOption', l.as('cara'), { task: 'FAIR-1', option: mine.id })).toMatchObject({ code: 'not-allowed' });
+    await ok('recordOption', l.as('boss'), { ...option, change: { kind: 'shorten', task: 'FAIR-1', days: 1 } });
+  });
 });

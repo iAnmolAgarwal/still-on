@@ -4,7 +4,7 @@ import type { Option, Plan, RepairResult, Slip, TaskId } from '../core/types';
 import { readHistory, roomElsewhere } from './evidence';
 import { PlanError, suggestions, solve } from './engine';
 import { hider, INCOMPLETE, tasksIn } from './hide';
-import { ask, fetchTasks, few, myPermissions, searchTasks, type Seen } from './jira';
+import { ask, fetchTasks, few, lacking, myPermissions, searchTasks, type Seen } from './jira';
 import { recordPage } from './page';
 import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, type View } from './plan';
 import { path, type Caller } from './ports';
@@ -579,6 +579,9 @@ const readTask: Handler<'readTask'> = async (caller, asked) => {
   return nothing;
 };
 
+/** Asked for this very task: the plan can be in another project, and Jira can lock single tasks. */
+const mayDescribe = async (caller: Caller, task: Seen) => task.owner === caller.person || !(await lacking(caller, new Map([['EDIT_ISSUES' as const, [task]]]))).length;
+
 const recordOption: Handler<'recordOption'> = async (caller, asked) => {
   const key = textIn(asked.task, 'the task', 40);
   const [seen] = await fetchTasks(caller, 'user', [key]);
@@ -586,7 +589,7 @@ const recordOption: Handler<'recordOption'> = async (caller, asked) => {
   const [record] = await plansOf(caller, seen.projectKey, seen.key);
   if (!record) throw stop('not-found', "This task isn't part of a plan yet. Open Still On in the project to make one.");
   const view = await openPlanInside(caller, record.id);
-  if (seen.owner !== caller.person && !view.may.has('EDIT_ISSUES')) throw stop('not-allowed', "Only the task's owner, or somebody who may edit tasks here, can write this down.");
+  if (!(await mayDescribe(caller, seen))) throw stop('not-allowed', "Only the task's owner, or somebody who may edit this task, can write this down.");
   const plan = shownPlan(view);
   const change = changeIn(asked.change, plan);
   if (change.task !== seen.key) throw stop('bad-input', 'That change is about another task.');
@@ -603,7 +606,7 @@ const recordOption: Handler<'recordOption'> = async (caller, asked) => {
 const forgetOption: Handler<'forgetOption'> = async (caller, asked) => {
   const [seen] = await fetchTasks(caller, 'user', [textIn(asked.task, 'the task', 40)]);
   if (!seen) throw stop('not-found', "Jira can't find that task, or you can't see it.");
-  if (seen.owner !== caller.person && !(await myPermissions(caller, seen.projectKey, ['EDIT_ISSUES'])).has('EDIT_ISSUES')) throw stop('not-allowed', "Only the task's owner, or somebody who may edit tasks here, can remove this.");
+  if (!(await mayDescribe(caller, seen))) throw stop('not-allowed', "Only the task's owner, or somebody who may edit this task, can remove this.");
   const before = await readOptions(caller.world.store, [seen.key]);
   if (before.some((o) => o.id === asked.option)) await writeOptions(caller.world.store, seen.key, before.filter((o) => o.id !== asked.option));
   return { done: true };
