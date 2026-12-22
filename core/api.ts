@@ -73,17 +73,6 @@ export interface Api {
   tryslip: { ask: { plan: string; slip: Slip }; reply: { result: RepairResult; options: Option[]; displaced?: Displaced[] } & MaybeIncomplete };
   /** An AI also has to pass the `proposal` it was given for this repair, so it can't start anything the person hasn't been shown. */
   startRescue: { ask: { plan: string; slip: Slip; repair: string; proposal?: string }; reply: { rescue: Rescue; result: RepairResult } };
-  /**
-   * What would happen if this person, or whoever is asked for this change, said no. Calculated on a copy, on top of the
-   * answers so far: nobody is asked and nothing is stored. `slip` and `repair` only count while nobody is being asked.
-   * Without `person` and `change` it says how things stand now. `refused` is empty if the plan doesn't need them.
-   */
-  whatIf: { ask: { plan: string; slip?: Slip; repair?: string; person?: PersonId; change?: string };
-    reply: { slip: Slip; refused: { option: string; person: PersonId }[]; before: Repair | null; then: Repair | null; result: RepairResult; options: Option[] } & MaybeIncomplete };
-  /** The plans this person may open, in every project. For an agent outside Jira, which has no project open. */
-  findPlans: { ask: Record<string, never>; reply: { plans: { id: string; title: string; date: Day; project: string }[]; /** There were too many projects to look at all of them. */ more: boolean } };
-  /** The key of the plan's project, and addresses in this Jira. Those are missing when Jira doesn't say. */
-  links: { ask: { plan: string }; reply: { project: string; site?: string; page?: string } };
   answer: { ask: { rescue: string; version: number; answer: Answer }; reply: { rescue: Rescue; result: RepairResult } & MaybeIncomplete };
   /** Compare with Jira without writing. */
   preview: { ask: { rescue: string }; reply: { edits: JiraEdit[]; conflicts: Conflict[] } };
@@ -105,5 +94,20 @@ export interface Api {
    * all the same, and the reply is a problem whose text begins with "The sample is gone" and names them.
    */
   removeSample: { ask: Record<string, never>; reply: { removed: number; left: number } };
+}
+/** Calls that only agents make. The page has no use for them, so its stand-in without Jira doesn't have to answer them. */
+export interface AgentApi {
+  /**
+   * What would happen if this person, or whoever is asked for this change, said no. Calculated on a copy, on top of the
+   * answers so far: nobody is asked and nothing is stored. `slip` and `repair` only count while nobody is being asked.
+   * Without `person` and `change` it says how things stand now. `refused` is empty if the plan doesn't need them.
+   * `listed` is true if `then` is one of the plans `tryslip` gives for this delay, so somebody could start with it.
+   */
+  whatIf: { ask: { plan: string; slip?: Slip; repair?: string; person?: PersonId; change?: string };
+    reply: { slip: Slip; refused: { option: string; person: PersonId }[]; before: Repair | null; then: Repair | null; listed: boolean; result: RepairResult; options: Option[] } & MaybeIncomplete };
+  /** The plans this person may open, in every project. For an agent outside Jira, which has no project open. */
+  findPlans: { ask: Record<string, never>; reply: { plans: { id: string; title: string; date: Day; project: string }[]; /** There were too many projects to look at all of them. */ more: boolean } };
+  /** The key of the plan's project, and addresses in this Jira. Those are missing when Jira doesn't say. */
+  links: { ask: { plan: string }; reply: { project: string; site?: string; page?: string } };
 }
 export type Call = keyof Api;

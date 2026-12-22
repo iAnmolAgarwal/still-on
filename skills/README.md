@@ -75,4 +75,4 @@ Add the sample launch on the Still On page of a Jira project, then ask your agen
 
 ## What was tried
 
-The connection was tried with Claude Code on a real Jira site. The steps for Claude, Codex and Cursor come from their own documentation of December 2026 and have not been tried with Still On yet. How a model does with these tools, with and without the skill, is written down in [`tests/agents`](../tests/agents/README.md).
+The connection was tried with Claude Code on a real Jira site. The steps for Claude, Codex and Cursor come from their own documentation of December 2026 and have not been tried with Still On yet. How a model does with these tools can be tried again at any time, without Jira, with [`tests/agents/trial.ts`](../tests/agents/trial.ts).

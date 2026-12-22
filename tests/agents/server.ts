@@ -1,7 +1,7 @@
 /**
  * For testing only: the four tools as a local MCP server over stdin and stdout, on the fake Jira of the tests.
  * Names, descriptions and inputs come from manifest.yml, so a model sees the words that Forge would publish.
- * STILL_ON_WORLD picks the state, STILL_ON_LOG gets one line per call. See README.md in this folder.
+ * STILL_ON_WORLD picks the state, STILL_ON_LOG gets one line per call. trial.ts says how to run it.
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';

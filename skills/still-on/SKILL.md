@@ -1,6 +1,6 @@
 ---
 name: still-on
-description: Finds out whether a promised date in Jira still holds when a task is late, compares the least painful ways to still make it, and asks the people those ways affect, with the Still On tools. Use it when somebody says that a task, a supplier or a person is late, asks whether a launch, a release or an event is still on, asks what happens if a colleague says no, or wants to know who still has to agree. Needs the Still On app on the Jira site and its tools connected through the Atlassian MCP server.
+description: Finds out whether a promised date in Jira still holds when a task is late, compares the least painful ways to still make it, and asks the people those ways affect, with the Still On tools. Use it when somebody says that a task, a supplier or a person is late or takes longer than planned, asks whether a launch, a release or an event is still on, asks what happens if a colleague says no, wants to know who still has to agree, or asks you to save the agreed plan or to answer for a colleague. Needs the Still On app on the Jira site and its tools connected through the Atlassian MCP server.
 compatibility: Needs the five Still On tools from https://mcp.atlassian.com/forge/54f414a8-60e3-48c9-8c0e-618c7dcc03c9
 ---
 
@@ -24,7 +24,8 @@ Your client may put something in front of these names, and Atlassian may put an 
 
 ## Which tool first
 
-- "X is late", with or without a number: `still-on-check-slip`.
+- "X is late, are we still on?", with or without a number: `still-on-check-slip`.
+- "X is late, what can we do?": `still-on-list-repairs`. It checks the date as well, so you don't have to call both.
 - "Is the launch still on?", "Any news?", "Did Mei agree?": `still-on-read-rescue`. It also says whether the date holds today.
 - "What if Mei says no?": `still-on-what-if`.
 - "Ask everyone", "save it", "say yes for Tomas": see *When they ask for more than you can do*.
@@ -64,7 +65,7 @@ Keep these apart, because people act on them:
 - **Least painful and least money.** The first is about what people give up.
 - **Would and will.** What `still-on-what-if` returns is a calculation. That person has not said no.
 
-The ways you get are up to three that were picked to compare. Others may work too, so don't call them all the options. You may say which one is the least painful. The choice is the person's.
+The ways you get are up to three that were picked to compare. Others may work too, so don't call them all the options. Say what speaks for each one and leave the choice to the person. Don't add "I'd go with A" unless they ask you, because only they know what a printed box or a rehearsal is worth to them.
 
 End with one thing the person can do now, with the link from `whereToClick` if there is one.
 

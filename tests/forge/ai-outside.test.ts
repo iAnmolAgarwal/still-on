@@ -1,7 +1,7 @@
 /** An agent outside Jira: no project is open, replies are chained, and somebody asks "what if?". */
 import { describe, expect, it } from 'vitest';
 import * as ai from '../../src/ai';
-import { allAgree, asking, launch, ok, say } from './launch';
+import { allAgree, asking, launch, ok, problem, say } from './launch';
 
 const slip = { task: 'print brochures', workingDaysLate: 2 };
 type L = Awaited<ReturnType<typeof launch>>;
@@ -114,6 +114,17 @@ describe('An agent outside Jira', () => {
     expect(await ai.readRescue(outside(l), {})).toMatchObject({ dateHolds: false, next: expect.stringContaining('does not hold any more') });
   });
 
+  it('is told not to go around the people who were asked with another Jira tool', async () => {
+    const l = await launch();
+    const rescue = await asking(l);
+    for (const reply of [await ai.readRescue(outside(l), {}), await ai.listRepairs(outside(l), slip)] as any[]) expect(reply.next).toContain('with another Jira tool');
+    // And the reason it gives is true.
+    await say(l, rescue, 'ben', l.options.print.id, { verdict: 'yes' });
+    l.jira.get('KET-2').due = '2027-01-11';
+    const { version } = (await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!;
+    expect(JSON.stringify(await problem('save', l.as('boss'), { rescue: rescue.id, version }))).toContain("Ben's yes no longer counts");
+  });
+
   it('names other tools so that an ending such as _development does no harm', async () => {
     const l = await sample();
     const list: any = await ai.listRepairs(outside(l), { ...boxes, plan: l.plan });
@@ -129,6 +140,9 @@ describe('"What if somebody says no?"', () => {
     const reply: any = await ai.whatIf(outside(l), { ...boxes, plan: l.plan, repair: list.repairs[0].repair, person: 'Priya' });
     expect(reply).toMatchObject({ ok: true, ifThisPersonSaysNo: 'Priya', peopleAlreadyAsked: false, dateCanStillBeMade: true, planNow: { totalHurt: 3, money: '640 EUR' }, planThen: { peopleToAsk: expect.arrayContaining(['Tomas']) }, onlyCalculated: expect.stringContaining('no answer was stored') });
     expect(reply.peopleNotAskedYet).toContain('Tomas');
+    // Only what is in the list can be started, and an agent that offers something else would be refused.
+    expect(list.repairs.map((r: any) => r.repair)).not.toContain(reply.planThen.repair);
+    expect(reply.next).toContain('do not offer to start with it');
     expect(reply.changesThatWouldFallAway).toEqual([expect.stringContaining('Box artwork')]);
     expect(l.jira.log.slice(before).filter((r) => r.method !== 'GET' && !ACTED.test(r.path))).toEqual([]);
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toBeNull();
@@ -147,6 +161,7 @@ describe('"What if somebody says no?"', () => {
     const guess: any = await ai.whatIf(outside(l), { plan: l.plan, person: 'priya' });
     expect(guess).toMatchObject({ ok: true, peopleAlreadyAsked: true, dateCanStillBeMade: true, onlyCalculated: expect.any(String) });
     expect(guess.planThen.peopleToAsk).not.toContain('Jonas');
+    expect(guess.yesThatWouldStillCount).toEqual(['Jonas']);
     // The change alone gives the same.
     expect(((await ai.whatIf(outside(l), { plan: l.plan, change: art.id })) as any).planThen).toEqual(guess.planThen);
     expect(JSON.stringify(await now())).toBe(stored);

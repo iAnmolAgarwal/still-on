@@ -1,7 +1,15 @@
 /**
- * Lets Claude Code use the four tools in every situation, one after the other, and writes down what it did.
- * It starts with no settings, no memory and no other tools, so it knows Still On only from the tool descriptions,
- * and with `--skill` also from skills/still-on. See README.md in this folder.
+ * Lets Claude Code use the tools in every situation of situations.ts, one after the other, and writes down what it did.
+ * It starts with no settings, no memory and no other tools, so it knows Still On only from the tool descriptions, and
+ * with `--skill` also from skills/still-on. It needs a signed-in `claude` and uses up some of its limits. From the main folder:
+ *
+ *   npx rolldown tests/agents/server.ts --platform node --format esm -o /tmp/still-on/server.mjs
+ *   npx rolldown tests/agents/trial.ts --platform node --format esm -o /tmp/still-on/trial.mjs
+ *   node /tmp/still-on/trial.mjs --server /tmp/still-on/server.mjs --out /tmp/still-on/plain
+ *   node /tmp/still-on/trial.mjs --server /tmp/still-on/server.mjs --out /tmp/still-on/skill --skill skills/still-on
+ *
+ * `--only printer,save-it` picks situations, `--model` and `--effort` choose who is tested. "calls fine" only means that
+ * nothing was wrong with the calls. Whether the answer is good is for a person to read, next to `good` in situations.ts.
  */
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

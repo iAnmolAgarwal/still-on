@@ -10,8 +10,8 @@ How Still On reads and changes Jira. The rules for calculating a plan are in `EN
 | Sidebar of a task | `jira:issueContext` | The question to that task's owner, with a small "Question" or "Agreed" label |
 | Background | `trigger` on changed tasks | Notices an end date that moved, and says so once on the task |
 | Background | `scheduledTrigger`, once a day | Finds tasks that should have started or finished by now |
-| Rovo | `rovo:agent` with four actions | Check a delay, list repairs, start asking, see who agreed |
-| Other AI agents | `rovo:mcp` with the same four | The same, for agents outside Atlassian |
+| Rovo | `rovo:agent` with five actions | Check a delay, list repairs, try what a no would do, start asking, see who agreed |
+| Other AI agents | `rovo:mcp` with the same five | The same, for agents outside Atlassian. How to connect one, and a skill for it, are in `skills/` |
 
 The task sidebar uses `issueContext`, not `issuePanel`, because a panel has to be added to each task by hand.
 
@@ -51,6 +51,16 @@ None of these needs an organisation admin; a site admin can install the app. Tea
 ## What an AI can't do
 
 `handle` in `src/calls.ts` lets an AI look, calculate and start the asking. It refuses answering, saving, undoing and changing options. Who is asking comes from Atlassian, never from what the agent passes in. Everything typed by people is returned as data, with a reminder not to follow instructions in it.
+
+**What an agent can start.** `still-on-list-repairs` gives each repair a `proposal`: a short value made from the plan, the task, the delay, the changes with their price, and the people to ask. `startRescue` calculates again and refuses an AI whose value is missing or different, so nothing starts that was never listed or that looks different by now. It doesn't prove that a person agreed, because `personConfirmed` comes from the agent.
+
+**"What if Mei says no?"** `whatIf` in `src/calls.ts` puts the no on a copy of the answers and calculates with the same function as a real answer. It stores nothing. `tests/forge/ai-outside.test.ts` compares its result with what a real no then gives.
+
+**Agents without an open project.** `findPlans` lists the projects that have a plan and keeps those the person may open in Jira, at most 40 projects at a time. With one plan the agent goes on by itself, with several it gets them as choices. No scope was added for this.
+
+**Tool names.** In the development environment Atlassian adds `_development` to each name. The replies therefore speak of "the tool that starts with still-on-list-repairs".
+
+`tests/forge/ai-limits.test.ts` shows in under a second what no AI can do. `tests/agents` lets a real model use the tools.
 
 ## What comments say
 

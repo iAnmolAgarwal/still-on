@@ -1,5 +1,5 @@
 /** Every call in core/api.ts, behind one door. The page, the task panel, Rovo and MCP all come through `handle`. */
-import type { Api, Call, Conflict, JiraEdit, MaybeAsker, Problem, Reply } from '../core/api';
+import type { AgentApi, Api, Conflict, JiraEdit, MaybeAsker, Problem, Reply } from '../core/api';
 import type { Option, Plan, RepairResult, Slip, TaskId } from '../core/types';
 import { readHistory, roomElsewhere } from './evidence';
 import { PlanError, suggestions, solve } from './engine';
@@ -21,7 +21,9 @@ import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from 
 import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, partsText, questionText, waitsFor, say } from './words';
 import { checkPermissions, conflictText, putBack, undoAll, writeAll } from './write';
 
-type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Api[C]['reply']>;
+export type Calls = Api & AgentApi;
+type Call = keyof Calls;
+type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Calls[C]['reply']>;
 
 const UNDO_DAYS = 7;
 /** A save is over after 25 seconds at the latest, so one that is still marked busy after this has died. */
@@ -213,7 +215,7 @@ const whatIf: Handler<'whatIf'> = async (caller, asked) => {
   const result = now && !refused.length ? now : inWords(view, () => solve(plan, slips, options, then));
   const show = hider(view, every);
   const next = pick(result, before);
-  return { slip, refused: refused.filter((r) => show.options(every).some((o) => o.id === r.option)), before: before && show.repair(before), then: next && show.repair(next), result: show.result(result), options: show.options(every), ...incompleteNote(view) };
+  return { slip, refused: refused.filter((r) => show.options(every).some((o) => o.id === r.option)), before: before && show.repair(before), then: next && show.repair(next), listed: listed.some((r) => r.id === next?.id), result: show.result(result), options: show.options(every), ...incompleteNote(view) };
 };
 
 /** More projects than this would take longer than an agent waits. */
@@ -236,7 +238,7 @@ const links: Handler<'links'> = async (caller, asked) => {
   const { store, now, app } = caller.world;
   const { project } = (await openPlanInside(caller, asked.plan)).record;
   const key = `links:${project}`;
-  const kept = await store.get<{ at: number; links: Api['links']['reply'] }>(key);
+  const kept = await store.get<{ at: number; links: AgentApi['links']['reply'] }>(key);
   if (kept && now().getTime() - kept.at < HOUR) return kept.links;
   const [server, found] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/serverInfo`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${project}`)]).catch((error) => { if (error instanceof JiraRefused) return []; throw error; });
   if (!server) return { project };
@@ -787,7 +789,7 @@ export const callNames = Object.keys(handlers) as Call[];
 /** An AI may look, calculate and start the asking. Answering for a person and changing Jira are not on this list. */
 const FOR_AI: ReadonlySet<Call> = new Set<Call>(['setup', 'findPlans', 'links', 'readPlan', 'tryslip', 'whatIf', 'startRescue', 'preview']);
 
-export async function handle<C extends Call>(call: C, who: Caller, asked: Api[C]['ask']): Promise<Reply<Api[C]['reply']>> {
+export async function handle<C extends Call>(call: C, who: Caller, asked: Calls[C]['ask']): Promise<Reply<Calls[C]['reply']>> {
   const caller = who.once ? who : { ...who, once: new Map() };
   try {
     if (caller.via === 'ai' && !FOR_AI.has(call)) throw stop('not-allowed', 'An AI can\'t do this. People answer for themselves and save in Jira, on the Still On page or in the task panel.');
