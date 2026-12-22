@@ -45,6 +45,8 @@ export interface Fact { start: Day | null; end: Day | null; owner: PersonId | nu
 
 export interface TaskEdit { task: TaskId; field: 'start' | 'end' | 'owner' | 'skip' | 'link'; from: string | null; to: string | null }
 
+export const flip = (edit: TaskEdit): TaskEdit => ({ ...edit, from: edit.to, to: edit.from });
+
 /** What Jira holds now for the thing this edit is about. */
 export function valueNow(task: Seen | undefined, edit: TaskEdit): string | null | undefined {
   if (!task) return undefined;
@@ -124,6 +126,17 @@ export async function writeRescue(store: Store, record: RescueRecord): Promise<b
   return true;
 }
 
+/**
+ * What a save or an undo is writing right now, or was writing when it died. Some of it can be in Jira already.
+ * Until it is finished, a plan is read as it was before, so nobody is blamed for a change of ours.
+ */
+export const underWay = (rescue: RescueRecord | null): TaskEdit[] =>
+  (!rescue?.busy ? [] : rescue.busy.what === 'save' ? rescue.edits : rescue.edits.map(flip));
+
+export async function readCurrent(store: Store, plan: string): Promise<RescueRecord | null> {
+  const id = await readActive(store, plan);
+  return (id && (await readRescue(store, id))) || null;
+}
 export const readActive = (store: Store, plan: string) => store.get<string>(activeKey(plan));
 export const setActive = (store: Store, plan: string, rescue: string) => store.set(activeKey(plan), rescue);
 export const claimActive = (store: Store, plan: string, rescue: string) => store.claim(activeKey(plan), rescue);

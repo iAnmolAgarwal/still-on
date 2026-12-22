@@ -3,11 +3,9 @@ import type { Conflict, Problem } from '../core/api';
 import type { TaskId } from '../core/types';
 import { ask, blockType, fetchTasks, few, findFields, lacking, link, MARK, SKIPPED_LABEL, type Mark, type Permission, type Seen } from './jira';
 import { path, type Caller } from './ports';
-import { valueNow, type TaskEdit } from './records';
+import { flip, valueNow, type TaskEdit } from './records';
 import { same } from './same';
 import { explain, JiraRefused, stop, type Stop } from './trouble';
-
-export const flip = (edit: TaskEdit): TaskEdit => ({ ...edit, from: edit.to, to: edit.from });
 
 const readNow = async (caller: Caller, edits: TaskEdit[]) =>
   new Map((await fetchTasks(caller, 'user', [...new Set(edits.map((e) => e.task))])).map((t) => [t.key, t]));

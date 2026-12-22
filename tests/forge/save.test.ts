@@ -175,6 +175,101 @@ describe('a save that fails halfway', () => {
   });
 });
 
+/** Two plans everybody agreed to, which between them write every kind of change. */
+const plans = {
+  'dates of four tasks': agreedOnMore,
+  'a skipped task and a cut link': async () => {
+    const l = await launch();
+    for (const [person, task, o] of [['ben', 'KET-2', l.options.print], ['cara', 'KET-3', l.options.pack]] as const) await ok('forgetOption', l.as(person), { task, option: o.id });
+    await ok('recordOption', l.as('dan'), { task: 'KET-5', change: { kind: 'skip', task: 'KET-5' }, hurt: 1, loses: 'No snacks' });
+    // Snacks are needed too and are as late as the brochures, so both changes are necessary.
+    l.jira.get('KET-5').due = '2027-01-19';
+    const rescue = await allAgree(l, await asking(l));
+    const { edits } = await ok('preview', l.as('boss'), { rescue: rescue.id });
+    expect(new Set(edits.map((e) => e.field))).toEqual(new Set(['end', 'start', 'skip', 'link']));
+    return { l, rescue, start: l.jira.snapshot(), asked: { rescue: rescue.id, version: rescue.version } };
+  },
+};
+
+describe.each(Object.entries(plans))('a save of %s that stops anywhere', (_, prepare) => {
+  /** Runs a call that stops right before step number `last`, counting requests to Jira and writes to storage. */
+  const stopAt = async (last: number, how: 'killed' | 'offline', call: 'save' | 'undo' = 'save') => {
+    const { l, asked, start, rescue } = await prepare();
+    const { edits } = await ok('preview', l.as('boss'), { rescue: rescue.id });
+    const saved = call === 'undo' ? (await ok('save', l.as('boss'), asked)).rescue : null;
+    const request = saved ? { rescue: saved.id, version: saved.version } : asked;
+    const caller = l.as('boss');
+    const { http, store } = caller.world;
+    let steps = 0;
+    const alive = <A extends unknown[], R>(work: (...a: A) => Promise<R>) => (...a: A): Promise<R> => (++steps >= last && how === 'killed' ? new Promise<R>(() => {}) : work(...a));
+    caller.world = {
+      ...caller.world,
+      http: alive(async (r) => (steps >= last ? { status: 503, retryAfter: null, body: null } : http(r))),
+      store: { get: (k) => store.get(k), getMany: (k) => store.getMany(k), list: (p) => store.list(p), set: alive((k, v) => store.set(k, v)), claim: alive((k, v) => store.claim(k, v)), remove: alive((k) => store.remove(k)) },
+    };
+    await Promise.race([handle(call, caller, request), new Promise((done) => setTimeout(done, how === 'killed' ? 15 : 1000))]);
+    if (how === 'killed') l.clock.now += 61_000;
+    return { l, start, rescue, request, edits, reached: steps >= last };
+  };
+
+  it.each(['killed', 'offline'] as const)('is finished by saving again after it was %s, and nobody is blamed or asked again', async (how) => {
+    let step = 1;
+    for (let reached = true; reached; step++) {
+      const { l, start, rescue, request, edits, ...run } = await stopAt(step, how);
+      reached = run.reached;
+      const at = `${how} at step ${step}`;
+      // What the page loads first: the plan, and what a save would write.
+      const read = await ok('readPlan', l.as('boss'), { plan: l.plan });
+      expect(read.noticed.filter((n) => n.task !== 'KET-5'), at).toEqual([]);
+      expect(read.rescue!.answers, at).toEqual(rescue.answers);
+      expect(await ok('preview', l.as('boss'), { rescue: rescue.id }), at).toEqual({ edits, conflicts: [] });
+      // Once with the version from before, like a page that never got a reply; once like a page that was reloaded.
+      const { rescue: saved, edits: written } = await ok('save', l.as('boss'), { rescue: rescue.id, version: step % 2 ? request.version : read.rescue!.version });
+      expect(saved, at).toMatchObject({ stage: 'saved', answers: rescue.answers });
+      expect(written, at).toEqual(edits);
+      expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed, at).toEqual([]);
+      for (const i of l.jira.issues.values()) expect(i.comments.filter((c) => c.properties[0]?.value.tag.startsWith('saved:')).length, `${at}: ${i.key}`).toBeLessThanOrEqual(1);
+      expect((await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version })).conflicts, at).toEqual([]);
+      expect(l.jira.snapshot(), at).toEqual(start);
+    }
+    expect(step).toBeGreaterThan(15);
+  });
+
+  it('is undone by a second undo when the first one was killed', async () => {
+    let step = 1;
+    for (let reached = true; reached; step++) {
+      const { l, start, request, ...run } = await stopAt(step, 'killed', 'undo');
+      reached = run.reached;
+      expect((await ok('undo', l.as('boss'), request)).conflicts, `step ${step}`).toEqual([]);
+      expect(l.jira.snapshot(), `step ${step}`).toEqual(start);
+    }
+    expect(step).toBeGreaterThan(10);
+  });
+
+  it('still tells a person about the edit somebody made to a half-written task', async () => {
+    let step = 1;
+    let run = await stopAt(step, 'killed');
+    while (run.l.jira.get('KET-1').due === '2027-01-06') run = await stopAt(++step, 'killed');
+    const { l, rescue } = run;
+    expect(run.reached).toBe(true);
+    const conflict = { task: 'KET-1', field: 'end', now: '2027-01-29' };
+    l.jira.get('KET-1').due = conflict.now;
+    expect((await ok('preview', l.as('boss'), { rescue: rescue.id })).conflicts).toMatchObject([conflict]);
+    expect(await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version })).toMatchObject({ code: 'conflict', conflicts: [conflict] });
+    expect(l.jira.get('KET-1').due).toBe(conflict.now);
+  });
+});
+
+it('does not call the old owner by the name of the new one while a handover is half written', async () => {
+  const l = await launch();
+  const key = `plan:${l.plan}`;
+  await l.store.set(key, { ...(await l.store.get<object>(key)), owed: [{ task: 'KET-2', field: 'owner', from: 'ben', to: 'dan' }] });
+  l.jira.get('KET-2').assignee = 'dan';
+  const { plan } = await ok('readPlan', l.as('boss'), { plan: l.plan });
+  expect(plan.tasks.find((t) => t.id === 'KET-2')!.owner).toBe('ben');
+  expect(plan.people.find((p) => p.id === 'ben')!.name).not.toBe('Dan');
+});
+
 it('saves on the second press when the reply about the failed first one got lost', async () => {
   const { l, rescue, asked } = await agreedOnMore();
   l.jira.fail(isPut(), { status: 500 }, 99);

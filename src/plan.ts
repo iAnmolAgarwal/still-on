@@ -2,7 +2,7 @@ import type { Change, Day, Goal, Person, PersonId, Plan, Slip, Task, TaskId } fr
 import { PlanError, tidy, workdays, type PlanNote } from './engine';
 import { fetchTasks, myPermissions, searchTasks, type Permission, type Seen } from './jira';
 import type { Caller } from './ports';
-import { addTo, plansWatching, readPlanRecord, valueNow, writePlanRecord, type Fact, type PlanRecord, type TaskEdit } from './records';
+import { addTo, plansWatching, readCurrent, readPlanRecord, underWay, valueNow, writePlanRecord, type Fact, type PlanRecord, type RescueRecord, type TaskEdit } from './records';
 import { same } from './same';
 import { stop } from './trouble';
 
@@ -16,6 +16,8 @@ export function dayIn(timeZone: string, at: Date): Day {
 /** A plan with fresh facts from Jira, and which of them this person may see. */
 export interface View {
   record: PlanRecord;
+  /** The plan's latest rescue, or the one that was asked for. */
+  rescue: RescueRecord | null;
   /** Everything Still On can read. Used to calculate; always passed through hide.ts before a person sees it. */
   tasks: Map<TaskId, Seen>;
   visible: Set<TaskId>;
@@ -38,7 +40,7 @@ function elsewhereJql(record: PlanRecord, owners: PersonId[], today: Day) {
  * Reads the plan twice, as the person and as the app. The difference between the two is what the person
  * may not see: it takes part in the calculation, and shows up only as "this picture is incomplete".
  */
-export async function look(caller: Caller, record: PlanRecord): Promise<View> {
+export async function look(caller: Caller, record: PlanRecord, rescue: RescueRecord | null = null): Promise<View> {
   const today = dayIn(record.timeZone, caller.world.now());
   const byApp = new Map<TaskId, Seen>();
   const byPerson = new Map<TaskId, Seen>();
@@ -81,8 +83,9 @@ export async function look(caller: Caller, record: PlanRecord): Promise<View> {
   // Jira leaves links to hidden tasks out of the person's copy, so the app's copy counts where there are both.
   const tasks = new Map([...byPerson, ...byApp]);
   const owed = asIfPutBack(tasks, record.owed ?? []);
+  asIfPutBack(tasks, underWay(rescue));
   const view: View = {
-    record, tasks, today, may,
+    record, rescue, tasks, today, may,
     visible: new Set(byPerson.keys()),
     incomplete: [...tasks.keys()].some((k) => !byPerson.has(k)),
     inside: may.has('BROWSE_PROJECTS'),
@@ -92,7 +95,7 @@ export async function look(caller: Caller, record: PlanRecord): Promise<View> {
 }
 
 /**
- * A failed save can leave a change of ours behind. Where Jira still holds exactly that value, the task is read
+ * A save that failed or died can leave a change of ours behind. Where Jira still holds exactly that value, the task is read
  * as it was before. A value somebody else wrote since is theirs, so it is read as it is and no longer owed.
  */
 function asIfPutBack(tasks: Map<TaskId, Seen>, owed: TaskEdit[]): TaskEdit[] {
@@ -101,7 +104,7 @@ function asIfPutBack(tasks: Map<TaskId, Seen>, owed: TaskEdit[]): TaskEdit[] {
     const task = { ...tasks.get(key)! };
     if (field === 'start') task.start = from;
     if (field === 'end') task.end = from;
-    if (field === 'owner') task.owner = from;
+    if (field === 'owner') { task.owner = from; task.ownerName = [...tasks.values()].find((t) => t.owner === from)?.ownerName ?? null; }
     if (field === 'skip') task.skipped = from !== null;
     if (field === 'link') task.blockers = from ? [...task.blockers, { key: from, link: '' }] : task.blockers.filter((b) => b.key !== to);
     tasks.set(key, task);
@@ -113,7 +116,10 @@ function asIfPutBack(tasks: Map<TaskId, Seen>, owed: TaskEdit[]): TaskEdit[] {
 async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: TaskId[], owed: TaskEdit[]) {
   const { record } = view;
   const agreed: PlanRecord['agreed'] = {};
+  // Whoever is writing these dates says what was agreed about them.
+  const writing = new Set(underWay(view.rescue).map((e) => e.task));
   for (const key of [...own, ...elsewhere]) {
+    if (writing.has(key) && record.agreed[key]) { agreed[key] = record.agreed[key]; continue; }
     const dates = datesOf(view.tasks.get(key)!);
     if (!dates) continue;
     const before = record.agreed[key];
@@ -127,9 +133,9 @@ async function remember(caller: Caller, view: View, own: TaskId[], elsewhere: Ta
   view.record = next;
 }
 
-export async function openPlan(caller: Caller, id: unknown): Promise<View> {
+export async function openPlan(caller: Caller, id: unknown, rescue?: RescueRecord): Promise<View> {
   const record = typeof id === 'string' ? await readPlanRecord(caller.world.store, id) : undefined;
-  const view = record && (await look(caller, record));
+  const view = record && (await look(caller, record, rescue ?? (await readCurrent(caller.world.store, record.id))));
   // The same words whether the plan doesn't exist or is hidden, so nobody learns which.
   if (!view) throw stop('not-found', "Still On can't find that plan, or you don't have access to its project.");
   return view;
