@@ -267,16 +267,10 @@ describe('the delay the sample opens with', () => {
       const b = make(); expect(told(await opened(new Desk(b, box(), {}, 0), await add(b, launch)))).toEqual(['Print the boxes', 4]);
     });
   }
-  // Seen in a real project: the artwork was not in progress, and being the longest task it took the story's place.
-  it('is its own story with a launch day in March when the artwork has not been started', async () => {
-    const j = jira(), b = j.at('boss'), plan = await add(b, '2027-03-18'); task(j, 'Box artwork').status = 'todo';
-    expect(firstTry((await ok(b, 'readPlan', { plan })).plan)).toEqual({ task: task(j, 'Box artwork').key, days: 6 });
+  // Seen in a real project that has only To Do and Done: the artwork can't be in progress there.
+  it.each([['the usual launch day', undefined], ['a launch day in March', '2027-03-18']])('is its own story where a task can not be in progress, with %s', async (_, launch) => {
+    const j = jira(), b = j.at('boss'), plan = await add(b, launch); task(j, 'Box artwork').status = 'todo';
     expect(told(await opened(new Desk(b, box(), {}, 0), plan))).toEqual(['Print the boxes', 4]);
-  });
-  // With the usual launch day the artwork should be under way by now. If it isn't, that is a real delay.
-  it('is a real delay when a task should have been started by now and moves the date', async () => {
-    const j = jira(), b = j.at('boss'), plan = await add(b); task(j, 'Box artwork').status = 'todo';
-    expect(told(await opened(new Desk(b, box(), {}, 0), plan))).toEqual(['Box artwork', 1]);
   });
   it('is still its own story when that task has been started', async () => {
     const j = jira(), b = j.at('boss'), plan = await add(b, '2027-03-18');
