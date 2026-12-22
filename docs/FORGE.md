@@ -31,16 +31,20 @@ None of these needs an organisation admin; a site admin can install the app. Tea
 
 ## How a save works
 
-1. Read everything again. If a task changed since people agreed, stop, name the tasks, and drop only the agreements about those tasks.
+1. Read everything again. If a task changed since people agreed, stop, name the tasks, and drop only the agreements about those tasks. Somebody who may not edit tasks in the project, or can't see all of the plan, is refused before that.
 2. Check the person's permissions for every change before the first write.
 3. Store what is about to be written, as a new version of the rescue. Writing a version fails if somebody already wrote it, so two saves can't run at once.
 4. Write to Jira as the person, one request per task.
 5. If a write fails, put back what was written, but never a value somebody else changed meanwhile.
-6. Store the new agreed dates, mark the rescue as saved, then comment on each changed task and write the Confluence page.
+6. Store the agreed dates of every task in the plan, mark the rescue as saved, then comment on each changed task and write the Confluence page at the same time. Trouble with one doesn't hide the other.
 
 **When a save stops halfway.** A function can be killed after any step, and Jira can go down after any write. Until the save is finished, every reader treats our own half-written changes as not written yet. So nobody is told that "dates moved in Jira" when it was us, no answer is dropped, and saving again finishes what is missing. A save that died can be continued after 60 seconds. `tests/forge/save.test.ts` stops a save at every single step, in both ways, and finishes it each time.
 
-**Undo** restores the old values for 7 days. It leaves alone whatever a person changed after the save, and lists it.
+**Undo** restores the old values for 7 days. It leaves alone whatever a person changed after the save, and lists it. A link to a task that was deleted since can't come back, so it is listed too.
+
+**One rescue at a time.** A plan has one open rescue. If two people start one at the same moment, one of them is told so and sees the other's.
+
+**A yes counts for the task as it was shown.** If the task changed in Jira after the question was asked, the person sees the change first and answers again.
 
 **Skipped tasks** keep their links in Jira and get the label `skipped-by-still-on`. What came after a skipped task waits for what came before it, also once somebody closes it.
 
@@ -54,7 +58,11 @@ Everybody who can open a task reads its comments, so they are only about that ta
 
 ## What a person can't see
 
-The plan is read twice: as the person and as the app. Hidden tasks count in the calculation, so the dates are right, but `src/hide.ts` removes every trace of them and the page says the picture is incomplete. Asking and saving need somebody who can see all of it.
+The plan is read twice: as the person and as the app. Hidden tasks count in the calculation, so the dates are right, but `src/hide.ts` removes every trace of them and the page says the picture is incomplete. Asking, reminding, saving and undoing need somebody who can see all of it.
+
+- **People outside the plan's project** can be asked about a task of theirs. They see that question on their own task and can answer it. They see nothing else of the plan, and nobody who wasn't asked gets even that.
+- **A search somebody wrote** runs only with the eyes of the person who opens the plan. If the app ran it, "the picture is incomplete" would answer questions about tasks they may not see. Hidden tasks still count if a task in the plan waits for them.
+- **Nothing a person may see is kept between calls.** A running function serves the next person with the same memory. Only the list of Jira's date fields is kept, for an hour per site, in storage.
 
 ## Trying it
 
@@ -92,9 +100,30 @@ The tests run against a fake Jira (`tests/forge/fake.ts`). Each difference found
 | New tasks have no owner unless one is given | Jira gives them to the project lead unless told not to |
 | Action descriptions can be of any length | Deploying refuses more than 255 characters |
 
+## How much each step asks
+
+Counted by `tests/forge/requests.test.ts`, which fails when a step asks for more. "Waits" is how many times in a row it waits, because ten requests at the same time take about as long as one. The real project has five tasks; the sample has 28.
+
+| Step | Real project: Jira / storage / waits | Sample: Jira / storage / waits |
+| --- | --- | --- |
+| Open | 9 / 6 / 7 | 4 / 6 / 6 |
+| Try a delay | 8 / 4 / 5 | 3 / 4 / 4 |
+| Start asking | 10 / 10 / 12 | 7 / 10 / 11 |
+| Answer | 7 / 7 / 8 | 3 / 7 / 7 |
+| Save | 14 / 12 / 18 | 16 / 12 / 19 |
+
+Checking a delay from Rovo takes 9 / 6 / 7, a confirmed start 11 / 12 / 15, and one changed date in the background 3 / 4 / 5.
+
 ## Limits
 
-- A plan can have 500 tasks. One save can change 200 values.
+- A plan can have 500 tasks. One save can change 200 values. A rescue that gets too large to store is refused before anything changes in Jira.
+- A delay in another project shows up on the page, but gets no comment there, because the readers of that task may not know about the plan.
+- In a plan with its own search, a new task is noticed in the background only after somebody has opened the plan once.
+- When a task in another project gets a new owner, they find the question on it only after the next answer, reminder or save.
+- Finished work leaves a plan 60 days after it was finished, once its search no longer finds it. Tasks somebody ticked by hand stay.
+- Opening a plan stores what changed in Jira. The stored plan is read again right before that, but storage can't do both in one step. If a save finishes in exactly that moment, the dates people agreed to can get lost, and a task shows as late although everybody agreed.
+- How long finished work took is read from Jira every time, because it may contain tasks not everybody can see.
+- Old rescues stay in storage, except those of a removed sample. So do the notes about which delay was already mentioned on a task.
 - Jira can deliver a change up to three minutes late, so a slip isn't noticed at once.
 - If a save dies during a handover, the old owner may show up as "Someone" until it is finished, unless they own another task in the plan.
 - Forge's free allowance is counted per app and month. Storage is the tightest part (0.1 GB read, 0.1 GB written), so the page shouldn't reload the plan on a timer.
