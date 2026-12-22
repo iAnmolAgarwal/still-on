@@ -74,11 +74,13 @@ export async function onIssueChange(world: World, event: any): Promise<TaskId[]>
   const due = (i: any) => i.fieldId === 'duedate' || i.field === 'duedate';
   if (!key || !items.some((i) => due(i) || String(i.fieldId).startsWith('customfield_'))) return [];
   const caller = background(world, project, new Map());
-  // Only plans of this project: a task in another one is never commented on.
-  const [plans, { start }] = await Promise.all([world.store.get<string[]>(plansIn(project)), findFields(caller)]);
-  if (!items.some((i) => due(i) || start.includes(i.fieldId))) return [];
+  if (!items.some(due)) {
+    const { start } = await findFields(caller);
+    if (!items.some((i) => start.includes(i.fieldId))) return [];
+  }
   const told: TaskId[] = [];
-  for (const id of plans ?? []) told.push(...(await checkPlan(caller, id, key)));
+  // Only plans of this project: a task in another one is never commented on.
+  for (const id of (await world.store.get<string[]>(plansIn(project))) ?? []) told.push(...(await checkPlan(caller, id, key)));
   return told;
 }
 
