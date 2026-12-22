@@ -365,6 +365,30 @@ describe('somebody edits a task while Still On is writing', () => {
   });
 });
 
+it.each([
+  ['finished', (l: Launch) => { l.jira.get('KET-2').status = 'done'; }],
+  ['given to somebody else', (l: Launch) => { l.jira.get('KET-2').assignee = 'dan'; }],
+])('does not finish a save that died when a task was %s since, and puts back what it had written', async (_, change) => {
+  const { l, asked, start } = await agreedOnMore();
+  const killed = l.as('boss');
+  const { http } = killed.world;
+  let writes = 0;
+  killed.world = { ...killed.world, http: (r) => (r.method === 'PUT' && (r.path.endsWith('KET-2') || ++writes > 1) ? new Promise(() => {}) : http(r)) };
+  void handle('save', killed, asked);
+  await new Promise((done) => setTimeout(done, 20));
+  expect(l.jira.snapshot()).not.toEqual(start);
+  l.clock.now += 61_000;
+  change(l);
+  const theirs = l.jira.snapshot().find((t: unknown[]) => t[0] === 'KET-2');
+  const why = await problem('save', l.as('boss'), asked);
+  expect(why).toMatchObject({ code: 'conflict', conflicts: [{ task: 'KET-2' }] });
+  expect(l.jira.snapshot()).toEqual(start.map((t: unknown[]) => (t[0] === 'KET-2' ? theirs : t)));
+  const latest = 'latest' in why && why.latest!;
+  expect(latest && latest.answers.map((a) => a.person)).not.toContain('ben');
+  expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!.version).toBe(latest && latest.version);
+  expect((await problem('save', l.as('boss'), { rescue: asked.rescue, version: (latest as { version: number }).version })).text).not.toContain('being saved');
+});
+
 it('saves on the second press when the reply about the failed first one got lost', async () => {
   const { l, rescue, asked } = await agreedOnMore();
   l.jira.fail(isPut(), { status: 500 }, 99);
