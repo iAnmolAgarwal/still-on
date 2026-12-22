@@ -47,13 +47,41 @@ describe('saving', () => {
     expect((await problem('save', l.as('boss'), { rescue: rescue.id, version: rescue.version })).text).toBe('You can\'t save yet, because you\'re still waiting for Ben.');
   });
 
-  it('writes no page where people outside the project could read it, and says so', async () => {
+  it.each([
+    ['there is only a space of somebody else', (l: Site) => { l.jira.spaces.push({ id: '1', key: 'ALL' }); }],
+    ['there is no Confluence', (l: Site) => { l.jira.confluence = false; }],
+    ['Confluence does not even answer', (l: Site) => { l.jira.fail((r) => r.product === 'confluence', { status: 503 }, 99); }],
+  ])('writes no page and says nothing about one when %s, because nobody expects it', async (_, given) => {
     const { l, asked } = await agreed();
-    const { rescue, note } = await ok('save', l.as('boss'), asked);
+    given(l);
+    // Saving twice, because the second time only fills gaps.
+    for (let i = 0; i < 2; i++) {
+      const reply = await ok('save', l.as('boss'), asked);
+      expect(reply.rescue.stage).toBe('saved');
+      expect(reply.note).toBeUndefined();
+      expect(reply.rescue.record!.pageUrl).toBeUndefined();
+      expect(reply.rescue.log.map((e) => e.text).join('\n')).not.toMatch(/Confluence|page/);
+      expect(reply.rescue.log.at(-1)!.text).toMatch(/^Saved /);
+    }
     expect(l.jira.pages).toEqual([]);
-    expect(rescue.record!.pageUrl).toBeUndefined();
-    expect(note).toBe("There is no page in Confluence, because you can't see a space there with this project's key, KET. You can read the whole history in Still On.");
-    expect(rescue.log.at(-1)!.text).toBe(note);
+  });
+
+  it.each([
+    [403, "There is no page in Confluence, because you can't add pages to the space with this project's key, KET. You can read the whole history in Still On."],
+    [400, 'There is no page in Confluence, because Confluence refused to add one. You can read the whole history in Still On.'],
+    [503, "Confluence didn't answer, so no page was written there. Save again to try once more; nothing in Jira is written twice."],
+  ])('says why when the project has a space and the page can not be written: %i', async (status, text) => {
+    const { l, asked } = await agreed(withSpace);
+    l.jira.fail((r) => r.product === 'confluence' && r.method === 'POST', { status }, 99);
+    const { rescue, note } = await ok('save', l.as('boss'), asked);
+    expect(note).toBe(text);
+    expect(rescue.log.at(-1)!.text).toBe(text);
+    // Once in the history, however often somebody tries. When it works, the link is there and the note is gone.
+    expect((await ok('save', l.as('boss'), asked)).rescue.log.filter((e) => e.text === text)).toHaveLength(1);
+    l.jira.heal();
+    const again = await ok('save', l.as('boss'), asked);
+    expect(again.note).toBeUndefined();
+    expect(again.rescue.record!.pageUrl).toBeTruthy();
   });
 
   it("writes no page about another project's tasks, because readers of this project's space may not be allowed to see them", async () => {
@@ -64,16 +92,6 @@ describe('saving', () => {
     expect(edits.some((e) => e.task === 'FAIR-1')).toBe(true);
     expect(l.jira.pages).toEqual([]);
     expect(note).toContain('also changes work in another project');
-  });
-
-  it('saves without Confluence, and says so once', async () => {
-    const { l, asked } = await agreed();
-    l.jira.confluence = false;
-    const { rescue } = await ok('save', l.as('boss'), asked);
-    await ok('save', l.as('boss'), asked);
-    const { rescue: later } = await ok('readPlan', l.as('boss'), { plan: l.plan });
-    expect(rescue.stage).toBe('saved');
-    expect(later!.log.filter((e) => e.text.includes('Confluence'))).toHaveLength(1);
   });
 
   describe('the page and the comments', () => {
@@ -104,7 +122,7 @@ describe('saving', () => {
 
     it('do not hide each other when the page breaks in a way nobody thought of', async () => {
       const { l, asked, caller, http } = await withPage();
-      caller.world = { ...caller.world, http: async (r) => { if (r.product === 'confluence') throw new TypeError('no such thing'); return http(r); } };
+      caller.world = { ...caller.world, http: async (r) => { if (r.product === 'confluence' && r.method === 'POST') throw new TypeError('no such thing'); return http(r); } };
       const reply = await ok('save', caller, asked);
       expect(reply).toMatchObject({ rescue: { stage: 'saved' }, note: expect.stringContaining('no page was written') });
       const comments = () => l.jira.comments('KET-1').length;
