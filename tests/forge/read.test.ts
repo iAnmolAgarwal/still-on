@@ -218,6 +218,16 @@ describe('two people at the same time', () => {
     expect(after.agreed['KET-1']).toEqual(agreed);
     expect(after.owed).toEqual(owed);
   });
+
+  it("does not hide a project's start dates from everybody because one person can't see that field", async () => {
+    const l = await launch();
+    l.store.data.delete('fields');
+    const blind = l.as('dan');
+    const { http } = blind.world;
+    blind.world = { ...blind.world, http: async (r) => { const reply = await http(r); return r.path.endsWith('/field') && r.as === 'user' ? { ...reply, body: reply.body.filter((f: { custom: boolean }) => !f.custom) } : reply; } };
+    await ok('readPlan', blind, { plan: l.plan });
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).plan.tasks.find((t) => t.id === 'KET-2')!.start).toBe('2027-01-07');
+  });
 });
 
 describe('when Jira has a bad day', () => {

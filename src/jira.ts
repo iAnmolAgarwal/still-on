@@ -106,7 +106,8 @@ export async function findFields(caller: Caller): Promise<Fields> {
   const { store, now } = caller.world;
   const kept = await store.get<{ at: number; fields: Fields }>('fields');
   if (kept && now().getTime() - kept.at < HOUR) return kept.fields;
-  const all: any[] = await ask(caller, 'user', 'GET', path`/rest/api/3/field`);
+  // Asked as the app, because the answer is kept for everybody. A person can be missing the fields of a project they can't open.
+  const all: any[] = await ask(caller, 'app', 'GET', path`/rest/api/3/field`);
   const rank = (f: any) => {
     const names = [f.untranslatedName, f.name, ...(f.clauseNames ?? [])].map((n) => String(n ?? '').toLowerCase());
     if (f.schema?.type !== 'date' || !f.custom) return 0;
