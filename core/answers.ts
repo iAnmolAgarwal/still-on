@@ -10,39 +10,78 @@ export interface Standing {
   gone: Gone;
 }
 
-/** The answers that count: from people who were asked, the latest per person and option. */
-function latest(answers: readonly Answer[]): Map<string, Map<PersonId, Answer>> {
-  const times = answers.map((a) => Date.parse(a.at));
-  const order = answers.map((_, i) => i);
-  // Stored answers may come back in any order, so go by their time if every one has a readable time.
-  if (times.every((t) => !Number.isNaN(t))) order.sort((a, b) => times[a] - times[b] || a - b);
-  const byOption = new Map<string, Map<PersonId, Answer>>();
-  for (const i of order) {
+/** A moment that means the same everywhere: a date and a time with "Z" or an offset. Anything else can't be put in order. */
+function moment(at: string): number {
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/.test(at) ? Date.parse(at) : NaN;
+}
+
+const CAREFUL = { no: 0, counter: 1, yes: 2 };
+
+/** The newest answer of one person about one option. If their order is not certain, the most careful one counts. */
+function newest(given: Answer[]): Answer {
+  const times = given.map((a) => moment(a.at));
+  const certain = !times.some(Number.isNaN);
+  const order = given.map((_, i) => i);
+  order.sort((a, b) => (certain ? times[b] - times[a] : CAREFUL[given[a].verdict] - CAREFUL[given[b].verdict]) || b - a);
+  return given[order[0]];
+}
+
+/**
+ * An id for every offer ever made, in the order they were made, so that an id never changes its meaning.
+ * An offer that uses a taken id gets a new one, or it would inherit answers that were given to something else.
+ */
+function offerIds(options: readonly Option[], answers: readonly Answer[]): Map<Answer, string> {
+  const ids = new Map<Answer, string>();
+  const taken = new Set(options.map((o) => o.id));
+  const last = new Map<string, { terms: string; id: string }>();
+  const time = (i: number) => { const t = moment(answers[i].at); return Number.isNaN(t) ? Number.MAX_VALUE : t; };
+  for (const i of answers.map((_, k) => k).sort((a, b) => time(a) - time(b) || a - b)) {
     const a = answers[i];
-    if (!byOption.has(a.option)) byOption.set(a.option, new Map());
-    byOption.get(a.option)!.set(a.person, a);
+    if (a.verdict !== 'counter') continue;
+    const key = JSON.stringify([a.option, a.person]);
+    const terms = JSON.stringify([a.offer.id, a.offer.change, a.offer.ask, a.offer.hurt, a.offer.money, a.offer.loses, a.offer.how, a.offer.onlyWith]);
+    const before = last.get(key);
+    let id = before?.terms === terms ? before.id : a.offer.id;
+    if (before?.terms !== terms) {
+      for (let k = 1; taken.has(id); k++) id = `${a.option}~${a.person}${k > 1 ? `-${k}` : ''}`;
+      taken.add(id);
+      last.set(key, { terms, id });
+    }
+    ids.set(a, id);
   }
-  return byOption;
+  return ids;
 }
 
 /** Applies all answers to the options. The same input gives the same result however often it runs. */
 export function applyAnswers(options: readonly Option[], answers: readonly Answer[] = []): Standing {
-  const byOption = latest(answers);
+  const ids = offerIds(options, answers);
+  const given = new Map<string, Map<PersonId, Answer[]>>();
+  for (const a of answers) {
+    const people = given.get(a.option) ?? new Map<PersonId, Answer[]>();
+    given.set(a.option, people.set(a.person, [...(people.get(a.person) ?? []), a]));
+  }
   const standing: Standing = { options: [], yes: new Map(), gone: new Map() };
-  const taken = new Set(options.map((o) => o.id));
+  const settled = new Set<string>();
 
   const settle = (option: Option, offeredBy: PersonId | null) => {
-    const given = byOption.get(option.id);
+    if (settled.has(option.id)) return;
+    settled.add(option.id);
     const yes = new Set<PersonId>(offeredBy === null ? [] : [offeredBy]);
     let refused = false;
-    const offers: { offer: Option; by: PersonId }[] = [];
-    for (const person of option.ask) {
-      const a = given?.get(person);
-      if (!a) continue;
+    const offers: Option[] = [];
+    const offerers: PersonId[] = [];
+    for (const person of new Set(option.ask)) {
+      const own = given.get(option.id)?.get(person);
+      if (!own) continue;
+      const a = newest(own);
       yes.delete(person);
       if (a.verdict === 'yes') yes.add(person);
       else if (a.verdict === 'no') refused = true;
-      else offers.push({ offer: a.offer, by: person });
+      else {
+        const ask = a.offer.ask.includes(person) ? a.offer.ask : [person, ...a.offer.ask];
+        offers.push({ ...a.offer, id: ids.get(a)!, ask, source: 'counter' });
+        offerers.push(person);
+      }
     }
     if (refused || offers.length > 0) {
       standing.gone.set(option.id, { option, because: offers.length > 0 ? 'replaced' : 'refused' });
@@ -50,14 +89,7 @@ export function applyAnswers(options: readonly Option[], answers: readonly Answe
       standing.options.push(option);
       standing.yes.set(option.id, yes);
     }
-    for (const { offer, by } of offers) {
-      // An offer under a used id would inherit answers that were given to something else.
-      let id = offer.id;
-      for (let k = 1; taken.has(id); k++) id = `${option.id}~${by}${k > 1 ? `-${k}` : ''}`;
-      taken.add(id);
-      const ask = offer.ask.includes(by) ? offer.ask : [by, ...offer.ask];
-      settle({ ...offer, id, ask, source: 'counter' }, by);
-    }
+    offers.forEach((offer, i) => settle(offer, offerers[i]));
   };
   for (const o of options) settle(o, null);
   return standing;
