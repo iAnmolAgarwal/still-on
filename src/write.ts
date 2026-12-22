@@ -5,7 +5,7 @@ import { ask, blockType, fetchTasks, few, findFields, lacking, link, MARK, SKIPP
 import { path, type Caller } from './ports';
 import { flip, valueNow, type TaskEdit } from './records';
 import { same } from './same';
-import { explain, JiraRefused, stop, type Stop } from './trouble';
+import { explain, JiraRefused, Stop, stop } from './trouble';
 
 const readNow = async (caller: Caller, edits: TaskEdit[]) =>
   new Map((await fetchTasks(caller, 'user', [...new Set(edits.map((e) => e.task))])).map((t) => [t.key, t]));
@@ -44,11 +44,18 @@ async function writeTask(caller: Caller, task: Seen, edits: TaskEdit[]) {
     }
     if (field === 'skip') { mark.skipped = Boolean(to); labels.push(to ? { add: SKIPPED_LABEL } : { remove: SKIPPED_LABEL }); }
   }
+  // Somebody can edit the task during the pause before another try. Theirs stays, and ours isn't sent again if Jira did it after all.
+  const again = async () => {
+    const now = (await readNow(caller, edits)).get(task.key);
+    const theirs = edits.filter((e) => valueNow(now, e) !== e.from && valueNow(now, e) !== e.to);
+    if (theirs.length) throw new Stop({ code: 'conflict', text: `${task.key} changed in Jira at the same moment, so Still On left it alone.`, conflicts: theirs.map((e) => conflictOf(e, valueNow(now, e))) });
+    return edits.some((e) => valueNow(now, e) !== e.to);
+  };
   const send = () => ask(caller, 'user', 'PUT', path`/rest/api/3/issue/${task.key}`, {
     fields,
     ...(labels.length ? { update: { labels } } : {}),
     ...(!same(mark, task.mark) ? { properties: [{ key: MARK, value: mark }] } : {}),
-  });
+  }, { again });
   try { await send(); } catch (error) {
     // The project has no such field on its tasks. An empty field can be kept by Still On instead; a filled one can't.
     if (!(error instanceof JiraRefused) || error.status !== 400) throw error;

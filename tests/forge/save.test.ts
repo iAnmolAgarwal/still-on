@@ -319,6 +319,32 @@ it('does not save after somebody took their yes back, however much happened whil
   expect(l.jira.snapshot()).toEqual(start);
 });
 
+describe('somebody edits a task while Still On is writing', () => {
+  /** Runs `then` while the caller waits to try a request again. */
+  const duringPause = (l: Launch, then: () => void) => { const caller = l.as('boss'); let first = true; caller.world = { ...caller.world, sleep: async (ms) => { l.clock.now += ms; if (first) then(); first = false; } }; return caller; };
+
+  it.each([['Jira did it but the reply was lost', true], ['Jira did not do it', false]] as const)('does not write over the edit when it tries again: %s', async (_, after) => {
+    const { l, asked } = await agreed();
+    l.jira.fail(isPut('KET-2'), { status: 503 }, 1, after);
+    const reply = await handle('save', duringPause(l, () => { l.jira.get('KET-2').start = '2027-01-08'; }), asked);
+    expect(reply).toMatchObject({ ok: false, problem: { code: 'conflict', conflicts: [{ task: 'KET-2', field: 'start', now: '2027-01-08' }] } });
+    expect(l.jira.get('KET-2').start).toBe('2027-01-08');
+    expect(l.jira.get('KET-1').due).toBe('2027-01-06');
+  });
+
+  it('does not write over it when an undo tries again either', async () => {
+    const { l, asked } = await agreed();
+    const { rescue } = await ok('save', l.as('boss'), asked);
+    l.jira.fail(isPut('KET-2'), { status: 503 }, 1, true);
+    const why = await handle('undo', duringPause(l, () => { l.jira.get('KET-2').start = '2027-01-08'; }), { rescue: rescue.id, version: rescue.version });
+    expect(why.ok).toBe(false);
+    expect(l.jira.get('KET-2').start).toBe('2027-01-08');
+    const now = (await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue!;
+    expect((await ok('undo', l.as('boss'), { rescue: now.id, version: now.version })).conflicts).toMatchObject([{ task: 'KET-2', field: 'start', now: '2027-01-08' }]);
+    expect(l.jira.get('KET-1').due).toBe('2027-01-06');
+  });
+});
+
 it('saves on the second press when the reply about the failed first one got lost', async () => {
   const { l, rescue, asked } = await agreedOnMore();
   l.jira.fail(isPut(), { status: 500 }, 99);

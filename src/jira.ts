@@ -64,9 +64,10 @@ function refusal(status: number, body: any): JiraRefused {
 
 /**
  * One request to Jira or Confluence. A 429 was never processed, so it is always tried again.
- * Other failures are tried again only when doing it twice gives the same result.
+ * Other failures are tried again only when doing it twice gives the same result. `again` runs right before
+ * another try, because the world can have changed during the pause: false means there is nothing left to do.
  */
-export async function ask(caller: Caller, as: As, method: Method, to: Path, body?: unknown, options: { repeatable?: boolean; product?: 'jira' | 'confluence' } = {}): Promise<any> {
+export async function ask(caller: Caller, as: As, method: Method, to: Path, body?: unknown, options: { repeatable?: boolean; product?: 'jira' | 'confluence'; again?: () => Promise<boolean> } = {}): Promise<any> {
   const { world } = caller;
   const repeatable = options.repeatable ?? method !== 'POST';
   for (let attempt = 0; ; attempt++) {
@@ -77,6 +78,7 @@ export async function ask(caller: Caller, as: As, method: Method, to: Path, body
     const again = reply.status === 429 || (refused.busy && repeatable);
     if (!again || attempt >= PAUSES.length || world.now().getTime() + pause > caller.deadline) throw refused;
     await world.sleep(pause);
+    if (options.again && !(await options.again())) return null;
   }
 }
 
