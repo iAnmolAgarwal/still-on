@@ -6,6 +6,8 @@ import { allAgree, asking, launch, ok, say, type Launch } from './launch';
 const textOf = (node: any): string => (node.type === 'text' ? node.text : node.type === 'mention' ? node.attrs.text : (node.content ?? []).map(textOf).join(node.type === 'doc' || node.type === 'bulletList' ? '\n' : ''));
 const read = (l: Launch, key: string) => l.jira.get(key).comments.map((c) => textOf(c.body));
 
+const read_ = (l: Launch, key: string) => read(l, key).at(-1)!;
+
 /** Ben can only give one day, so Cara's packing has to move into the other project's way as well. */
 async function everything() {
   const l = await launch(({ jira }) => {
@@ -48,8 +50,8 @@ describe('comments on tasks', () => {
     const { rescue: saved } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
     await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
     expect(read(l, 'KET-2')).toEqual([
-      '@Ben, Bo is asking through Still On: could you do "Print brochures" in 2 working days less? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nAnswer in the Still On panel on this task. Nothing changes until everyone has said yes.',
-      '@Ben, this is a friendly reminder. Bo is asking through Still On: could you do "Print brochures" in 2 working days less? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nAnswer in the Still On panel on this task. Nothing changes until everyone has said yes.',
+      '@Ben, Bo is asking through Still On: could you do "Print brochures" in 2 working days less? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nTo answer, open Still On under Apps, on the right of this task. Nothing changes until everyone has said yes.',
+      '@Ben, this is a friendly reminder. Bo is asking through Still On: could you do "Print brochures" in 2 working days less? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nTo answer, open Still On under Apps, on the right of this task. Nothing changes until everyone has said yes.',
       'Everyone said yes, so Still On has updated this task. 15 January 2027 is still on.\nStart date: 7 January 2027 → 11 January 2027\nBen said yes to this change. You can see the whole plan in Still On.',
       'Still On has undone the change it saved here, so this task is back to how it was.\nStart date: 11 January 2027 → 7 January 2027',
     ]);
@@ -67,11 +69,34 @@ describe('comments on tasks', () => {
       await asking(l);
       return read(l, 'KET-2')[0]!;
     };
-    expect(await asked('Print on thinner paper.')).toBe('@Ben, Bo is asking through Still On: could you print on thinner paper? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nAnswer in the Still On panel on this task. Nothing changes until everyone has said yes.');
+    expect(await asked('Print on thinner paper.')).toBe('@Ben, Bo is asking through Still On: could you print on thinner paper? A task before yours is running late, and your yes would help keep the date, 15 January 2027.\nTo answer, open Still On under Apps, on the right of this task. Nothing changes until everyone has said yes.');
     // Not a request, or something that is nobody's business here: another task, a price, a reason.
     for (const how of ['Thinner paper', 'Print while KET-3 waits', 'Print before we pack the boxes', 'Pay 400 euros for a night shift', 'Pay €400 for a night shift', 'Skip proofs because the merger comes first', 'Print it. Ask Cara why']) {
       expect(await asked(how), how).toContain('could you do "Print brochures" in 2 working days less?');
     }
+  });
+
+  it('name the new day when something should happen later, because nobody counts working days', async () => {
+    const l = await launch();
+    let plan = '';
+    for (let made = 0, total = 1; made < total;) ({ plan, made, total } = await ok('addSample', l.as('boss'), { projectKey: 'KET' }));
+    const { plan: read, options } = await ok('readPlan', l.as('boss'), { plan });
+    const training = options.find((o) => o.change.kind === 'later')!;
+    const slip = { task: read.tasks.find((t) => t.title === 'Print the boxes')!.id, days: 4 };
+    const { result } = await ok('tryslip', l.as('boss'), { plan, slip });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    let { rescue } = await ok('startRescue', l.as('boss'), { plan, slip, repair: result.repairs[0]!.id });
+    // People say no until the plan needs the training to move.
+    for (let i = 0; i < 8 && rescue.chosen && !rescue.chosen.options.includes(training.id); i++) {
+      const o = rescue.options.find((x) => rescue.chosen!.options.includes(x.id) && x.id !== 'artwork-sooner' && !rescue.answers.some((a) => a.option === x.id))!;
+      rescue = (await say(l, rescue, o.ask[0]!, o.id, o.id === 'plain-boxes' ? { verdict: 'no', reason: 'x' } : { verdict: 'counter', offer: { change: o.change, hurt: o.hurt, loses: o.loses, onlyWith: [training.id] } }, l.as('boss'))).rescue;
+    }
+    expect(rescue.chosen!.options).toContain(training.id);
+    const start = rescue.chosen!.schedule[training.change.task]!.start;
+    const day = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${start}T00:00:00Z`));
+    const asked = read_(l, training.change.task);
+    expect(asked).toContain(`could you move "${read.tasks.find((t) => t.id === training.change.task)!.title}" to ${day}?`);
+    expect(asked).not.toContain('later');
   });
 
   it('say only what they know about who asks and what is late', async () => {
@@ -97,7 +122,7 @@ describe('comments on tasks', () => {
     const l = await launch(({ jira }) => { jira.projects.get('KET')!.cant.set('boss', new Set(['ADD_COMMENTS'])); });
     const rescue = await asking(l);
     expect(read(l, 'KET-2')).toEqual([]);
-    expect(rescue.log.at(-1)!.text).toBe('Still On wrote no comment on KET-2, because whoever started this may not comment there. The question is in the Still On panel on the task.');
+    expect(rescue.log.at(-1)!.text).toBe('Still On wrote no comment on KET-2, because whoever started this may not comment there. The question is in Still On, under Apps on the right of the task.');
     expect((await ok('readTask', l.as('ben'), { task: 'KET-2' })).question).not.toBeNull();
     const all = await allAgree(l, rescue);
     const { rescue: saved } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });

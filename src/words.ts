@@ -38,6 +38,8 @@ export const optionText = (option: Option, names: Names) => (option.how ? `${cha
 
 /** "15 January 2027". Comments are read by people, so dates look the way people write them. */
 export const longDay = (day: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+/** "Monday 22 March". The date at stake, with its year, is always in the same comment. */
+const weekday = (day: string) => new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
 export const longDays = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, longDay);
 export const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
@@ -53,8 +55,8 @@ function ownWords({ change, how, source }: Option, plan: Pick<Plan, 'tasks'>): s
   const more = /[.?!:;"\p{Sc}]|\b[A-Z][A-Z0-9_]+-\d+\b|\b(eur|usd|gbp|inr|euros?|dollars?|pounds?|rupees?|because|since|while|before|after|until|if|so)\b/iu;
   return more.test(text) || others.some((t) => t && text.toLowerCase().includes(t)) ? null : text.charAt(0).toLowerCase() + text.slice(1);
 }
-/** The change as a question to `who`, on its own task. Everybody who sees the task reads it, so it names no other task. */
-export function questionText(option: Option, plan: Plan, who: PersonId[], names: Names): string {
+/** The change as a question to `who`, on its own task. Everybody who sees the task reads it, so it names no other task. `start` is the day it would begin. */
+export function questionText(option: Option, plan: Plan, who: PersonId[], names: Names, start?: string): string {
   const { change } = option;
   const task = names.title(change.task);
   const own = ownWords(option, plan);
@@ -64,7 +66,7 @@ export function questionText(option: Option, plan: Plan, who: PersonId[], names:
     case 'skip': return `could you skip ${task} this time?`;
     case 'handover': return who.every((p) => p === change.to) ? `could you take over ${task}?` : `could ${names.person(change.to)} take over ${task}?`;
     case 'overlap': return `could ${task} start before the work it waits for is finished?`;
-    case 'later': return `could you do ${task} ${daysText(change.days)} later?`;
+    case 'later': return start ? `could you move ${task} to ${weekday(start)}?` : `could you do ${task} ${daysText(change.days)} later?`;
   }
 }
 /** Whether `task` waits for `other`, directly or through tasks in between. */

@@ -241,7 +241,7 @@ async function askPeople(caller: Caller, plan: Plan, record: RescueRecord): Prom
   // Marked as asked before posting: after a crash a comment can be missing, but never be there twice.
   const now = caller.world.now();
   const quiet = [...new Set(open.map((o) => o.change.task))].filter((k) => record.quiet?.includes(k));
-  const log = quiet.length ? [...record.log, { at: now.toISOString(), who: 'plan-b' as const, tasks: quiet, text: `Still On wrote no comment on ${quiet.join(', ')}, because whoever started this may not comment there. The question is in the Still On panel on the task.` }] : record.log;
+  const log = quiet.length ? [...record.log, { at: now.toISOString(), who: 'plan-b' as const, tasks: quiet, text: `Still On wrote no comment on ${quiet.join(', ')}, because whoever started this may not comment there. The question is in Still On, under Apps on the right of the task.` }] : record.log;
   const next = { ...record, log, asked: [...record.asked, ...open.map((o) => o.id)], nudgedAt: now.getTime(), version: record.version + 1 };
   const [written, asker] = await Promise.all([writeRescue(caller.world.store, next, next.nudgedAt, true), askerOf(caller, plan, record)]);
   if (!written) return (await readRescue(caller.world.store, record.id))!;
@@ -269,8 +269,8 @@ async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, o
     // Readers of this task may not know that it waits for something in another project.
     const late = record.slip.task === task ? 'This task is' : waitsFor(plan, task, record.slip.task) && place(task) === place(record.slip.task) ? 'A task before yours is' : 'Another task is';
     await comment(caller, task, `ask:${record.id}:${option.id}`, doc(
-      [...who.flatMap((p, i) => [...(i ? [say(', ')] : []), mention(p, names.person(p))]), say(`${lead}${questionText(option, plan, who, names)} ${late} running late, and your yes would help keep the date, ${longDay(plan.goal.date)}.`)],
-      [say('Answer in the Still On panel on this task. Nothing changes until everyone has said yes.')],
+      [...who.flatMap((p, i) => [...(i ? [say(', ')] : []), mention(p, names.person(p))]), say(`${lead}${questionText(option, plan, who, names, record.chosen?.schedule[task]?.start)} ${late} running late, and your yes would help keep the date, ${longDay(plan.goal.date)}.`)],
+      [say('To answer, open Still On under Apps, on the right of this task. Nothing changes until everyone has said yes.')],
     )).catch(() => undefined);
   });
 }
