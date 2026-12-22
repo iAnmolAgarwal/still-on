@@ -259,6 +259,47 @@ describe('work that was finished long ago', () => {
   });
 });
 
+describe('the person who asked', () => {
+  const BO = { id: 'boss', name: 'Bo' };
+
+  it('has a name in both reads, also without a task in the plan', async () => {
+    const l = await launch();
+    expect(await ok('readPlan', l.as('cara'), { plan: l.plan })).not.toHaveProperty('asker');
+    const rescue = await asking(l);
+    expect(rescue.startedBy).toBe('boss');
+    const read = await ok('readPlan', l.as('cara'), { plan: l.plan });
+    expect(read.asker).toEqual(BO);
+    // Not one of the people a task can be given to.
+    expect(read.plan.people.map((p) => p.id)).not.toContain('boss');
+    expect((await ok('readTask', l.as('ben'), { task: 'KET-2' })).asker).toEqual(BO);
+    // Bo sees it as well, and so does everybody after the save.
+    const all = await allAgree(l, rescue);
+    expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).asker).toEqual(BO);
+    await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
+    expect((await ok('readPlan', l.as('cara'), { plan: l.plan })).asker).toEqual(BO);
+  });
+
+  it('is looked up only when the plan does not know the name', async () => {
+    const l = await launch();
+    const { result } = await ok('tryslip', l.as('anna'), { plan: l.plan, slip: { task: 'KET-1', days: 2 } });
+    if (result.kind !== 'plans') throw new Error(result.kind);
+    await ok('startRescue', l.as('anna'), { plan: l.plan, slip: { task: 'KET-1', days: 2 }, repair: result.repairs[0]!.id });
+    const before = l.jira.log.length;
+    expect((await ok('readPlan', l.as('cara'), { plan: l.plan })).asker).toEqual({ id: 'anna', name: 'Anna' });
+    expect(l.jira.log.slice(before).some((r) => /\/(user|myself)/.test(r.path))).toBe(false);
+  });
+
+  it('is left out when Jira does not give the name, and the page still opens', async () => {
+    const l = await launch();
+    await asking(l);
+    l.jira.people.delete('boss');
+    expect(await ok('readPlan', l.as('cara'), { plan: l.plan })).not.toHaveProperty('asker');
+    const task = await ok('readTask', l.as('ben'), { task: 'KET-2' });
+    expect(task.question).not.toBeNull();
+    expect(task).not.toHaveProperty('asker');
+  });
+});
+
 describe('two people at the same time', () => {
   it('does not write an old picture over what a save just agreed or left behind', async () => {
     const l = await launch();
