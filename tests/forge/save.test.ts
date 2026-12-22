@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
 import { allAgree, asking, launch, ok, problem, say, type Launch } from './launch';
-import { putBack } from '../../src/write';
+import { fetchTasks } from '../../src/jira';
+import { checkPermissions, putBack, undoAll, writeAll } from '../../src/write';
 import { START, type Site } from './fake';
 
 const isPut = (key?: string) => (r: { method: string; path: string }) => r.method === 'PUT' && (!key || r.path.endsWith(key));
@@ -517,6 +518,20 @@ it('undoes what it can when a task that was linked has been deleted, and names t
   expect(undone.stage).toBe('undone');
   expect(conflicts).toContainEqual({ task: 'KET-3', field: 'link', expected: null, now: null });
   expect(l.jira.get('KET-1').due).toBe('2027-01-06');
+});
+
+it('changes a link to another project without the right to link over there, because Jira only asks for it here', async () => {
+  // Jira: "Link issues project permission on the project containing the from (outward) issue". That is the task that waits.
+  const l = await launch();
+  l.jira.project('OPS').task('OPS-1', { summary: 'Clear customs', assignee: 'ben', start: '2027-01-07', due: '2027-01-12' });
+  l.jira.links = [{ id: '90', blocker: 'OPS-1', blocked: 'KET-3' }];
+  l.jira.projects.get('OPS')!.cant.set('boss', new Set(['LINK_ISSUES']));
+  const edits = [{ task: 'KET-3', field: 'link' as const, from: 'OPS-1', to: null }];
+  await checkPermissions(l.as('boss'), edits, new Map((await fetchTasks(l.as('boss'), 'user', ['KET-3', 'OPS-1'])).map((t) => [t.key, t])));
+  expect(await writeAll(l.as('boss'), edits, () => false)).toMatchObject({ ok: true });
+  expect(l.jira.blockers('KET-3')).toEqual([]);
+  expect(await undoAll(l.as('boss'), edits)).toEqual([]);
+  expect(l.jira.blockers('KET-3')).toEqual(['OPS-1']);
 });
 
 it('puts back a few tasks at a time, so a busy Jira is not asked everything at once', async () => {
