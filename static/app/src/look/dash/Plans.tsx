@@ -1,7 +1,7 @@
 /** The plans side by side, so each line can be compared across. The same choice also stands in the next-step card. */
 import type { Option, Plan, Repair } from '../core';
 import { price, shortDay, type Names } from '../words';
-import { allWritten, dayMonth, everyone, gives, planName, requestOf, unpriced, whyFirst } from './say';
+import { allWritten, dayMonth, gives, labels, planName, requestOf, unpriced, whyFirst } from './say';
 import { Card, Icon } from './ui';
 
 interface Props { plan: Plan; repairs: Repair[]; chosen: string; options: Option[]; names: Names; choose: (id: string) => void; /** What just made this plan possible. */ made?: string | null }
@@ -15,7 +15,7 @@ export function Plans({ plan, repairs, chosen, options, names, choose, made }: P
         <tbody>
           <tr className="money"><th scope="row">Extra cost</th>{repairs.map((r, i) => <td key={r.id} className={on(r)}><div>{r.money ? price(r.money, names.currency) : unpriced(r, options) ? 'Not named yet' : 'None'}{i === 0 && n > 1 && <em>Suggested</em>}</div></td>)}</tr>
           <tr><th scope="row">You give up</th>{repairs.map((r) => { const g = gives(r, options, names); return <td key={r.id} className={on(r)}><b>{g.what}</b><small className={g.big ? 'big' : ''}>{g.size}</small></td>; })}</tr>
-          <tr><th scope="row">People to ask</th>{repairs.map((r) => <td key={r.id} className={on(r)}>{everyone(asks(r), names)}</td>)}</tr>
+          <tr><th scope="row">People to ask</th>{repairs.map((r) => <td key={r.id} className={on(r)}>{labels(asks(r), names)}</td>)}</tr>
           <tr><th scope="row">Your date</th>{repairs.map((r) => <td key={r.id} className={on(r)}>{r.finish <= plan.goal.date && <Icon name="check" size={15} />}{shortDay(r.finish, names.today)}</td>)}</tr>
         </tbody>
       </table>

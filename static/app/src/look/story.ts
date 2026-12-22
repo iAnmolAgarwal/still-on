@@ -1,7 +1,7 @@
 /** What each screen says. Every function takes the facts from the calls and returns the words, for any plan and any number of people. */
 import { addWorkingDays, applyAnswers, scheduleFor, type Answer, type Conflict, type Displaced, type JiraEdit, type LateGoal, type Option, type PersonId, type Plan, type Problem, type Repair, type RepairResult, type RepairStyle, type Rescue, type Schedule, type Slip, type TaskId } from './core';
 import { standing, total, won, type Block } from './blocks';
-import { capital, clause, count, days, fromTo, inTitles, list, longDay, parts, plural, request, shortDay, sooner, span, type Names } from './words';
+import { called, capital, clause, count, days, fromTo, inTitles, list, longDay, parts, plural, request, shortDay, sooner, span, type Names } from './words';
 
 /** `say` and `key` are read as one headline. `key` is the phrase in orange italics. */
 export interface Told { say: string; key: string; why: string }
@@ -172,7 +172,7 @@ export function conditions(o: Option, rescue: Rescue, plan: Plan, slips: Slip[],
     .map((x) => {
       let at: Schedule | undefined;
       if (x.change.kind === 'later') try { at = scheduleFor(plan, slips, [...chosen.filter((y) => y.id !== x.id), x]).schedule; } catch { at = undefined; }
-      return { id: x.id, text: capital(x.how && x.change.kind !== 'later' ? `${names.person(x.ask[0])} says yes to: ${lower(request(x, names))}` : clause(x, names, at, true)) };
+      return { id: x.id, text: capital(x.how && x.change.kind !== 'later' ? `${called(x.ask[0], names)} ${x.ask[0] === names.me ? 'say' : 'says'} yes to: ${lower(request(x, names))}` : clause(x, names, at, true)) };
     });
 }
 

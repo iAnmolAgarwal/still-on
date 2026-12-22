@@ -4,7 +4,7 @@
  */
 import type { CSSProperties } from 'react';
 import type { Plan } from '../core';
-import { parts, type Names } from '../words';
+import { capital, parts, type Names } from '../words';
 import type { Facts, Stretch } from './model';
 import { daysOf, everyone, needsOf, STATUS, workingDays } from './say';
 import { Card, Face, Icon, Sign } from './ui';
@@ -17,11 +17,11 @@ function title(facts: Facts) {
 }
 function Block({ s, names, small }: { s: Stretch; names: Names; small: boolean }) {
   if (!s.asks.length) return <li className="block felt nobody"><p>{small ? 'Nobody yet' : `Nobody has offered ${s.days === 1 ? 'this day' : `these ${s.days} days`} yet.`}</p></li>;
-  const on = s.status === 'if' ? s.asks.map((a) => needsOf(a, names)).find(Boolean) : null;
+  const on = s.status === 'if' ? s.asks.map((a) => needsOf(a, names)).find(([who]) => who) : null;
   return (
     <li className={`block felt ${s.status}`}>
-      <div className="who"><b>{everyone(s.asks.flatMap((a) => a.option.ask), names)}</b><span>{daysOf(s.days)}</span><Face mood={s.status} /></div>
-      {on ? <p><Sign status="if" />Yes, if <em>{on}</em> agrees</p> : <p>{s.status !== 'idle' && <Sign status={s.status} />}{STATUS[s.status]}</p>}
+      <div className="who"><b>{capital(everyone(s.asks.flatMap((a) => a.option.ask), names))}</b><span>{daysOf(s.days)}</span><Face mood={s.status} /></div>
+      {on ? <p><Sign status="if" />Yes, if <em>{on[0]}</em> {on[1]}</p> : <p>{s.status !== 'idle' && <Sign status={s.status} />}{STATUS[s.status]}</p>}
     </li>);
 }
 

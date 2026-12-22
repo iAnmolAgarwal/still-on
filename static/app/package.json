@@ -8,8 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --dir tests --maxWorkers=1",
     "walk": "vitest run --dir walk --maxWorkers=1 --testTimeout=60000 --hookTimeout=30000",
-    "check": "npm run typecheck && npm test && npm run build && npm run walk",
-    "look": "node bring-look.mjs && npm run check"
+    "check": "npm run typecheck && npm test && npm run build && npm run walk"
   },
   "dependencies": {
     "@forge/bridge": "^7.5.1",

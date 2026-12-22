@@ -1,8 +1,8 @@
 /** Why one late task moves the date: a short list that needs no knowledge of planning charts. The chart opens on top for those who want it. */
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { parts, type Names } from '../words';
+import { capital, parts, type Names } from '../words';
 import type { Bar, Chart, chainOf } from './model';
-import { curly, dayMonth, daysOf, everyone, sameSpan } from './say';
+import { curly, dayMonth, daysOf, does, everyone, sameSpan } from './say';
 import { Button, Card, Icon, Sheet } from './ui';
 
 const span = (from: number, to: number, size: number) => ({ left: `${(from / size) * 100}%`, width: `${((to - from + 1) / size) * 100}%` }) as CSSProperties;
@@ -40,7 +40,7 @@ function Chain({ chain, late, names, change }: { chain: ReturnType<typeof chainO
             <span className="new"><span className="hear">{s.skipped ? '' : 'now '}</span>{s.skipped ? 'Skipped' : short(s.now)}</span>
             {(first || last || s.gains.length > 0) && <p>
               {first && <>{s.gains.length ? `It was ${daysOf(late)} late.` : `This task is ${daysOf(late)} late.`} {change && <Button kind="link" onClick={change}>Change</Button>}</>}
-              {s.gains.map((g) => <em key={g.task}>{s.skipped && g.task === s.task ? `${everyone(g.people, names)} ${g.people.length > 1 ? 'skip' : 'skips'} this, so you win back ${daysOf(g.days).replace(' ', '\u00a0')}.` : <>{everyone(g.people, names)} won back {first ? g.days : daysOf(g.days)}.</>}</em>)}
+              {s.gains.map((g) => <em key={g.task}>{s.skipped && g.task === s.task ? `${capital(everyone(g.people, names))} ${does(g.people, names, 'skips', 'skip')} this, so you win back ${daysOf(g.days).replace(' ', '\u00a0')}.` : <>{capital(everyone(g.people, names))} won back {first ? g.days : daysOf(g.days)}.</>}</em>)}
               {last && (s.left ? `So your date moves by ${daysOf(s.left)}.` : 'So you keep your date.')}</p>}
           </li>);
       })}

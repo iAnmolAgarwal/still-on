@@ -167,22 +167,24 @@ describe('five tasks of somebody’s own, where nobody has written anything down
     await picture(s, '46 No plan yet');
     await next(s); await s.app.locator('dialog form input[maxlength]').first().fill('four dishes'); await picture(s, '47 Preparing the question');
     await s.app.locator('dialog form button[type=submit]').click(); await at.plans(s);
-    await next(s); await sees(s, 'You have a question to answer, too.');
+    await next(s); await sees(s, 'You have a question to answer.');
     expect(await s.app.locator('.demo').count()).toBe(0);
     // The question is still there when the page is opened again.
-    await s.reload(); await sees(s, 'You have a question to answer, too.');
+    await s.reload(); await sees(s, 'You have a question to answer.');
     await picture(s, '10 You have a question, too');
-    await press(s, 'Answer it'); await picture(s, '11 Answering on the page'); await reply(s, 'dialog', 'yes'); await at.agreed(s);
+    expect(await text(s, '.next')).toMatch(/Your own answer is still missing\. You got your question at/); expect(await text(s, '.blocks')).toMatch(/^You 2 days/); expect(await text(s)).not.toMatch(/waiting for|asked Bo/);
+    await next(s); await picture(s, '11 Answering on the page'); await reply(s, 'dialog', 'yes'); await at.agreed(s);
     await next(s); await at.saved(s);
     expect(j.jira.get('KET-5').due).toBe('2027-01-20');
     await s.close();
   });
   it('asks a colleague in the panel on their task, who answers there', async () => {
-    const j = jira((x) => { five(x, 'ben'); x.jira.person('ben', 'Ben'); }), s = await show(j);
+    const j = jira((x) => { five(x, 'ben'); x.jira.person('ben', 'Ben'); x.jira.get('KET-5').assignee = 'boss'; }), s = await show(j);
     await watch(s); late(j);
     const p = await show(j, { person: 'ben', task: 'KET-1' }); await offers(p);
     await s.reload(); await at.plans(s); await next(s); await at.asked(s);
-    expect(await s.app.getByText('You have a question to answer, too.').count()).toBe(0);
+    expect(await s.app.getByText('You have a question to answer.').count()).toBe(0);
+    const mate = await show(j, { person: 'ben' }); await at.asked(mate); expect(await text(mate, '.log')).toMatch(/Bo asked you\..*Bo reported the delay\./); expect(await text(mate, '.answers')).toMatch(/^Who was asked/); await picture(mate, '54 A colleague opens the page'); await mate.close();
     const looker = await show(j, { task: 'KET-1' }); await looker.app.locator('.panel h1').waitFor(); await looker.app.locator('.panel .block').waitFor(); expect(await looker.app.locator('.three').count()).toBe(0); await looker.close();
     await p.reload(); await p.app.locator('.panel .three').waitFor(); expect(await title(p)).toMatch(/Choose the dishes/);
     expect(await settles(p)).toBeLessThan(700);
@@ -231,7 +233,7 @@ describe('when something is in the way', () => {
   });
   it('Confluence fails: the save counts, and the note can be tried again', async () => {
     const j = jira((x) => { x.jira.spaces.push({ id: '77', key: 'KET' }); }), s = await agreed(j);
-    j.jira.fail((r) => r.product === 'confluence', { status: 503 }, 50);
+    j.jira.fail((r) => r.product === 'confluence' && r.method === 'POST', { status: 503 }, 50);
     await next(s); await at.saved(s);
     expect(await text(s, '.said')).toMatch(/Confluence/); await picture(s, '14 Saved, but Confluence didn’t answer');
     j.jira.heal(); await s.app.locator('.said .btn').click(); await s.app.locator('.said').waitFor({ state: 'detached' }); await s.app.locator('.next p .btn').first().click();
@@ -310,7 +312,7 @@ describe('Jira’s look', () => {
   });
   it('fits the narrow page beside Jira’s navigation, without a sideways scrollbar', async () => {
     const j = jira();
-    for (const width of [1200, 1000, 760]) { const s = await show(j, { width }); if (width === 1200) await addSample(s); else await at.plans(s); expect(await s.app.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0); await settles(s); await s.close(); }
+    for (const width of [1395, 1200, 1000, 760]) { const s = await show(j, { width }); if (width === 1395) await addSample(s); else await at.plans(s); await picture(s, `55 Plans at ${width}`); expect(await s.app.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0); await settles(s); await s.close(); }
   });
 });
 

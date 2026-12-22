@@ -96,13 +96,13 @@ For agents outside Atlassian, an admin has to turn the tools on first: Atlassian
 
 | Where | What |
 | --- | --- |
-| `src/look/` | The designer's screens, brought over by `bring-look.mjs`. Never edited here: the next run replaces them |
+| `src/look/` | The dashboard and the panel: every screen, sentence and style |
 | `src/data.ts` | The one way to make a call. It always answers, and turns a lost connection into a sentence |
 | `src/bridge.ts` | The Forge bridge: calls, Jira's light or dark look, opening other pages |
 | `src/flow.ts` | What happens between the calls: adding the sample in steps, opening a plan, having the plans ready |
 | `src/preview.tsx` | The same screens on a stand-in without Jira: `npm run dev`, then `/preview.html` |
 
-`npm run look` brings the designer's current files over and runs every check. `npm run walk` clicks through the built page in a headless browser, under Forge's security rules, with the real functions on the fake Jira. It needs a headless Chromium: set `CHROME` to it.
+`npm run check` runs every check on the page. `npm run walk` clicks through the built page in a headless browser, under Forge's security rules, with the real functions on the fake Jira. It needs a headless Chromium: set `CHROME` to it.
 
 The page asks for no extra rights in the manifest: no inline scripts or styles, and fonts and pictures are files next to it. Neither module sets a size, so Jira makes the frame as high as the content. Nothing on the page may depend on the height of the frame (`100vh`), or the two would chase each other.
 

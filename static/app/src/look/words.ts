@@ -31,7 +31,11 @@ export function fromTo(a: Day, b: Day, today?: Day): string {
 export const span = (start: Day, end: Day, today?: Day) => (start === end ? shortDay(start, today) : capital(fromTo(start, end, today)).replace(/^From /, ''));
 
 /** Names for ids. `log` helps with tasks that have left the plan since, for example because they were skipped. */
-export interface Names { task(id: TaskId): string; person(id: PersonId | null | undefined): string; today: Day; currency?: string }
+export interface Names { task(id: TaskId): string; person(id: PersonId | null | undefined): string; today: Day; currency?: string; /** The reader, and their name in full. Sentences say "you" to them, and tables keep the name. */ me?: PersonId; myName?: string }
+type Id = PersonId | null | undefined;
+/** Somebody in a sentence: "you" for the reader. */
+export const called = (id: Id, names: Names) => (id && id === names.me ? 'you' : names.person(id));
+export const whose = (id: Id, names: Names) => (id && id === names.me ? 'your' : `${names.person(id)}’s`);
 export function namesOf(plan: Plan, log: { text: string }[] = []): Names {
   const titles = new Map<string, string>();
   for (const { text } of log) for (const m of text.matchAll(/([A-Z][A-Z0-9_]+-\d+) "([^"]+)"/g)) titles.set(m[1], m[2]);
@@ -59,7 +63,7 @@ export function request(o: Option, names: Names, schedule?: Schedule): string {
   switch (c.kind) {
     case 'shorten': return `Finish ${task} ${sooner(c.days)}`;
     case 'skip': return `Skip ${task}`;
-    case 'handover': return `Hand ${task} over to ${names.person(c.to)}`;
+    case 'handover': return `Hand ${task} over to ${called(c.to, names)}`;
     case 'overlap': return `Start ${task} while ${names.task(c.before)} is still running`;
     case 'later': { const slot = schedule?.[c.task]; return slot ? `Move ${task} to ${shortDay(slot.start, names.today)}` : `Do ${task} ${days(c.days)} later`; }
   }
@@ -76,7 +80,7 @@ export function clause(o: Option, names: Names, schedule?: Schedule, full = fals
   switch (c.kind) {
     case 'shorten': return `${task} is done ${sooner(c.days)}`;
     case 'skip': return `${task} is skipped`;
-    case 'handover': return `${names.person(c.to)} takes over ${task}`;
+    case 'handover': return `${called(c.to, names)} ${c.to === names.me ? 'take' : 'takes'} over ${task}`;
     case 'overlap': return `${task} starts while ${names.task(c.before)} is still running`;
     case 'later': { const slot = schedule?.[c.task]; return !full ? `${task} moves` : slot ? `${task} moves to ${shortDay(slot.start, names.today)}` : `${task} moves ${days(c.days)} later`; }
   }

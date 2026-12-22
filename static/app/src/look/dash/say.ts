@@ -4,7 +4,7 @@
  * A message is always a whole sentence; only tiles, columns and badges use short labels. Nothing may claim more than was checked.
  */
 import { workingDaysBetween, type JiraEdit, type Option, type Plan, type Repair, type RepairStyle, type Rescue } from '../core';
-import { capital, clause, count, inTitles, list, price, request, shortDay, parts, type Names } from '../words';
+import { called, capital, clause, count, inTitles, list, price, request, shortDay, parts, whose, type Names } from '../words';
 import { openRows, type Ask, type Facts, type Idea, type IfNo, type Row, type Status } from './model';
 
 export const curly = (s: string) => s.replace(/(\w)'(\w)/g, '$1’$2');
@@ -19,7 +19,12 @@ export const digits = (s: string) => s.split(/(“[^”]*”)/).map((part, i) =>
 const DIGIT = new Map(Array.from({ length: 12 }, (_, i) => [count(i + 1), String(i + 1)]));
 export const bare = (task: string) => curly(task.replace(/^“|”$/g, ''));
 export const requestOf = (o: Option, names: Names, repair: Repair | null) => curly(o.how?.trim() ? request(o, names, repair?.schedule) : digits(request(o, names, repair?.schedule)));
-export const everyone = (ids: string[], names: Names) => list([...new Set(ids)].map((p) => names.person(p)));
+/** "Jonas, Leo and you". The reader comes last. */
+export const everyone = (ids: string[], names: Names) => { const all = [...new Set(ids)]; return list([...all.filter((p) => p !== names.me), ...all.filter((p) => p === names.me)].map((p) => called(p, names))); };
+/** Names in a table, the reader's own included. */
+export const labels = (ids: string[], names: Names) => list([...new Set(ids)].map((p) => names.person(p)));
+/** The verb after these people: "Mei says", but "you say" and "Mei and Leo say". */
+export const does = (ids: string[], names: Names, one: string, many: string) => (new Set(ids).size === 1 && ids[0] !== names.me ? one : many);
 
 /** After a no, only the people in the new plan have to agree, so "everyone" alone would not be true. */
 export const everybody = (rescue: Rescue | null) => (rescue?.answers.some((a) => a.verdict === 'no') ? 'everyone in this plan' : 'everyone');
@@ -27,7 +32,7 @@ export const everybody = (rescue: Rescue | null) => (rescue?.answers.some((a) =>
 /** What the date is called: the task it hangs on, or the plan's own name when there are several. */
 export const goalName = (plan: Plan) => curly((plan.goal.needs.length === 1 && plan.tasks.find((t) => t.id === plan.goal.needs[0])?.title) || plan.title);
 
-export interface Moment { ideas: Idea[]; earliestShort: number; /** Who the plan on screen hangs on, right after their offer was written down. */ offer: string | null; no: string | null }
+export interface Moment { ideas: Idea[]; earliestShort: number; /** "Priya says": who the plan on screen hangs on, right after their offer was written down. */ offer: string | null; no: string | null }
 export function headline(plan: Plan, facts: Facts, late: string, rescue: Rescue | null, possible: boolean, { ideas, earliestShort, offer, no }: Moment): string {
   const date = dayMonth(plan.goal.date);
   if (rescue?.stage === 'saved') return `You’re still on for ${date}.`;
@@ -36,7 +41,7 @@ export function headline(plan: Plan, facts: Facts, late: string, rescue: Rescue 
   if (!rescue && !possible && ideas.length) { const more = earliestShort < facts.without.daysLate; return `You’re ${more ? daysOf(earliestShort) : workingDays(earliestShort)} short of ${date}. One ${more ? 'more ' : ''}yes could save it.`; }
   if (rescue && !possible && ideas.length && no) return `${no} said no, but another yes could still save ${date}.`;
   if (!possible) return `You can’t make ${date} with what people have offered so far.`;
-  if (!rescue && offer) return `You can still make ${date}, if ${offer} says yes.`;
+  if (!rescue && offer) return `You can still make ${date}, if ${offer} yes.`;
   if (no) return `${no} said no, but you can still make ${date}.`;
   if (!rescue) return `${capital(late)} is late, but you can still make ${date}.`;
   const left = facts.now.daysLate;
@@ -62,12 +67,13 @@ export function answersNote(rows: Row[], nos: string[] = []): string {
 export function moneyNote(repair: Repair | null, options: Option[], names: Names): string {
   const paid = repair ? optionsOf(repair, options).filter((o) => o.money) : [];
   if (!paid.length) return repair && unpriced(repair, options) ? 'Nobody has named a cost yet.' : 'You pay nothing extra.';
-  return paid.length === 1 ? `It pays for ${everyone(paid[0].ask, names)}’s part.` : `It pays for ${paid.length} changes.`;
+  return paid.length > 1 ? `It pays for ${paid.length} changes.` : paid[0].ask.length > 1 ? 'It pays for 1 change.' : `It pays for ${whose(paid[0].ask[0], names)} part.`;
 }
 
 export const STATUS: Record<Status, string> = { idle: 'Not asked yet', waiting: 'No answer yet', if: 'Yes, if…', yes: 'Agreed' };
-export const needsOf = (a: Ask, names: Names) => everyone(a.needs.filter((n) => n.status !== 'yes').flatMap((n) => n.people.filter((p) => !p.yes).map((p) => p.id)), names);
-export const statusWord = (s: Status, a: Ask | undefined, names: Names) => (s === 'if' && a ? `Yes, if ${needsOf(a, names)} agrees` : STATUS[s]);
+/** Whose yes this one still waits for, and the verb after them. */
+export const needsOf = (a: Ask, names: Names): [who: string, agree: string] => { const ids = a.needs.filter((n) => n.status !== 'yes').flatMap((n) => n.people.filter((p) => !p.yes).map((p) => p.id)); return [everyone(ids, names), does(ids, names, 'agrees', 'agree')]; };
+export const statusWord = (s: Status, a: Ask | undefined, names: Names) => (s === 'if' && a ? `Yes, if ${needsOf(a, names).join(' ')}` : STATUS[s]);
 
 /** "Your next plan costs €900 more and also needs Tomas." */
 export function ifNoText({ next, earliest }: IfNo, rescue: Rescue, options: Option[], names: Names): string {
@@ -95,9 +101,10 @@ export function gives(r: Repair, options: Option[], names: Names): { what: strin
   const l = losses(r, options), lost = optionsOf(r, options).filter((o) => o.loses.trim()), w = lost.reduce<Option | null>((a, o) => (!a || o.hurt > a.hurt ? o : a), null);
   // Only the owners' own ratings are quoted, and only about what is given up.
   const who = w && [...new Set(lost.filter((o) => o.hurt === w.hurt).flatMap((o) => o.ask))];
-  if (!l.length && optionsOf(r, options).some(onBehalf)) return { what: 'Nothing is written down yet', size: `${everyone(optionsOf(r, options).flatMap((o) => o.ask), names)} can tell you with the answer.`, big: false };
+  const tellers = optionsOf(r, options).flatMap((o) => o.ask).filter((p) => p !== names.me);
+  if (!l.length && optionsOf(r, options).some(onBehalf)) return { what: 'Nothing is written down yet', size: tellers.length ? `${everyone(tellers, names)} can tell you with the answer.` : 'You can say it with your answer.', big: false };
   // Only somebody's own rating is quoted as theirs.
-  return { what: l.length ? capital(list(l)) : 'Nothing but money', size: w && who ? (onBehalf(w) ? `It ${WOULD[w.hurt]}.` : `${everyone(who, names)} wrote that it ${WOULD[w.hurt]}.`) : 'You give up nothing else.', big: (w?.hurt ?? 0) >= 4 };
+  return { what: l.length ? capital(list(l)) : 'Nothing but money', size: w && who ? (onBehalf(w) ? `It ${WOULD[w.hurt]}.` : `${capital(everyone(who, names))} wrote that it ${WOULD[w.hurt]}.`) : 'You give up nothing else.', big: (w?.hurt ?? 0) >= 4 };
 }
 /** Whether every change in these plans was written down by the person who would make it. */
 export const allWritten = (repairs: Repair[], options: Option[]) => repairs.every((r) => optionsOf(r, options).every((o) => o.source === 'recorded'));
@@ -107,7 +114,7 @@ export function whyFirst(repairs: Repair[], options: Option[], names: Names, mad
   if (!others.length) return [made ? 'This is the first plan that makes your date.' : 'No plan so far would hurt less.', 'With more offers, you could compare.'];
   const cheap = others.filter((r) => r.money < first.money).sort((a, b) => a.money - b.money)[0], w = cheap && worst(cheap, options), dear = others.filter((r) => r.money > first.money).sort((a, b) => a.money - b.money)[0];
   const more = dear ? `With the ${by(dear.money)} plan, you pay ${by(dear.money - first.money)} more${not(first, dear).length ? `, only to keep ${list(not(first, dear))}` : ''}.` : '';
-  if (cheap && w?.loses) return [`If you pay ${by(first.money - cheap.money)} more than for the ${by(cheap.money)} plan, you keep ${curly(w.loses)}.`, `${onBehalf(w) ? 'Losing it' : `${names.person(w.ask[0])} wrote that losing it`} ${WOULD[w.hurt]}. ${more}`];
+  if (cheap && w?.loses) return [`If you pay ${by(first.money - cheap.money)} more than for the ${by(cheap.money)} plan, you keep ${curly(w.loses)}.`, `${onBehalf(w) ? 'Losing it' : `${capital(called(w.ask[0], names))} wrote that losing it`} ${WOULD[w.hurt]}. ${more}`];
   return [`With the ${by(first.money)} plan, you give up the least.`, more];
 }
 
@@ -124,23 +131,34 @@ export function askedAt(rescue: Rescue, known: string[]): Map<string, { at: stri
   }
   return out;
 }
+/** Nobody asks themselves: whoever sent the questions just has one, too. */
+function askedText(by: string, ids: string[], names: Names): string {
+  const who = called(by, names), others = ids.filter((p) => p !== by), has = does([by], names, 'has', 'have');
+  if (others.length === ids.length) return `${capital(who)} asked ${everyone(ids, names)}.`;
+  return others.length ? `${capital(who)} asked ${everyone(others, names)}, and ${who} ${has} a question to answer, too.` : `${capital(who)} ${has} a question to answer.`;
+}
+/** The log has the names in full. */
+function remindedText(by: string, people: string[], names: Names): string {
+  const others = people.filter((n) => n !== names.myName), me = others.length < people.length;
+  return `${capital(called(by, names))} reminded ${list(!me ? people : by !== names.me ? [...others, 'you'] : others.length ? others : ['yourself'])}.`;
+}
 export function happened(rescue: Rescue, names: Names, known: string[]): Event[] {
   const options = every(rescue), [late, sent, ...rest] = rescue.log, asked = [...askedAt(rescue, [...known, ...rescue.answers.map((a) => a.person)])];
   // Whether the answer that led to this new plan was a no.
   const afterANo = (at: string) => rescue.answers.filter((a) => a.at <= at).sort((a, b) => b.at.localeCompare(a.at))[0]?.verdict === 'no';
   const said = rescue.answers.map((a): Event => {
-    const who = names.person(a.person), on = a.verdict === 'counter' ? (a.offer.onlyWith ?? []).flatMap((id) => options.find((o) => o.id === id) ?? []) : [];
+    const who = capital(called(a.person, names)), on = a.verdict === 'counter' ? (a.offer.onlyWith ?? []).flatMap((id) => options.find((o) => o.id === id) ?? []) : [];
     if (a.verdict === 'yes') return { at: a.at, kind: 'yes' as const, text: `${who} said yes.` };
     if (a.verdict === 'no') return { at: a.at, kind: 'no' as const, text: `${who} said no: “${curly(a.reason)}”` };
-    return { at: a.at, kind: 'if' as const, text: on.length ? `${who} said yes, if ${curly(on.map((o) => (o.change.kind === 'later' ? `${everyone(o.ask, names)} agrees` : clause(o, names))).join(' and '))}.` : `${who} offered something else.` };
+    return { at: a.at, kind: 'if' as const, text: on.length ? `${who} said yes, if ${curly(on.map((o) => (o.change.kind === 'later' ? `${everyone(o.ask, names)} ${does(o.ask, names, 'agrees', 'agree')}` : clause(o, names))).join(' and '))}.` : `${who} offered something else.` };
   });
   return [
-    ...(late ? [{ at: late.at, kind: 'late' as const, text: 'You reported the delay.' }] : []),
-    ...(sent ? [{ at: sent.at, kind: 'asked' as const, text: `You asked ${everyone(asked.filter(([, x]) => x.first).map(([p]) => p), names)}.` }] : []),
+    ...(late ? [{ at: late.at, kind: 'late' as const, text: `${capital(called(late.who, names))} reported the delay.` }] : []),
+    ...(sent ? [{ at: sent.at, kind: 'asked' as const, text: askedText(sent.who, asked.filter(([, x]) => x.first).map(([p]) => p), names) }] : []),
     ...said,
     ...rest.flatMap((l): Event[] => {
-      if (/^Reminded /.test(l.text)) return [{ at: l.at, kind: 'asked' as const, text: `You reminded ${list(l.text.slice(9).replace(/\.$/, '').split(', '))}.` }];
-      if (/^Saved /.test(l.text)) return [{ at: l.at, kind: 'saved' as const, text: 'You saved the new dates to Jira.' }];
+      if (/^Reminded /.test(l.text)) return [{ at: l.at, kind: 'asked' as const, text: remindedText(l.who, l.text.slice(9).replace(/\.$/, '').split(', '), names) }];
+      if (/^Saved /.test(l.text)) return [{ at: l.at, kind: 'saved' as const, text: `${capital(called(l.who, names))} saved the new dates to Jira.` }];
       if (/^Undid /.test(l.text)) return [{ at: l.at, kind: 'saved' as const, text: curly(inTitles(l.text, names)) }];
       if (/^The best plan is now/.test(l.text)) { const more = asked.filter(([, x]) => !x.first && x.at === l.at).map(([p]) => p); return more.length ? [{ at: l.at, kind: 'asked' as const, text: `Still On asked ${everyone(more, names)} ${afterANo(l.at) ? 'instead' : 'too'}.` }] : []; }
       if (l.who !== 'plan-b' || /^Everybody has agreed/.test(l.text)) return [];
@@ -151,7 +169,9 @@ export function happened(rescue: Rescue, names: Names, known: string[]): Event[]
 /** "You asked Leo at 09:12, and Still On asked Mei at 11:20." A question from another day gets its date. */
 export function sinceWhen(rescue: Rescue, ids: string[], names: Names): string {
   const at = askedAt(rescue, ids), when = (p: string) => { const a = at.get(p)!.at; return new Date(a).toDateString() === new Date().toDateString() ? `at ${clock(a)}` : `on ${dayMonth(a.slice(0, 10))}`; };
-  const known = ids.filter((p) => at.has(p)).sort((a, b) => at.get(a)!.at.localeCompare(at.get(b)!.at)), key = (p: string) => `${at.get(p)!.first ? 'you' : 'Still On'} asked|${when(p)}`;
+  const by = rescue.startedBy, others = ids.filter((p) => p !== by || !at.get(p)?.first);
+  if (!others.length && ids.length) return `${capital(called(by, names))} got ${by === names.me ? 'your' : 'the'} question ${when(by)}.`;
+  const known = others.filter((p) => at.has(p)).sort((a, b) => at.get(a)!.at.localeCompare(at.get(b)!.at)), key = (p: string) => `${at.get(p)!.first ? called(rescue.startedBy, names) : 'Still On'} asked|${when(p)}`;
   return known.length ? `${capital([...new Set(known.map(key))].map((k) => { const [who, w] = k.split('|'); return `${who} ${everyone(known.filter((p) => key(p) === k), names)} ${w}`; }).join(', and '))}.` : '';
 }
 
@@ -183,8 +203,8 @@ export function afterNo(rescue: Rescue, rows: Row[], names: Names): { who: strin
   if (!['asking', 'choosing'].includes(rescue.stage) || last?.verdict !== 'no') return null;
   const people = [...new Set(rows.map((r) => r.person))], asked = askedAt(rescue, people), instead = people.filter((p) => { const a = asked.get(p); return a && !a.first && a.at >= last.at; });
   const kept = [...new Set(rows.filter((r) => r.status === 'yes').map((r) => r.person))];
-  const left = [...new Set(openRows(rows).map((r) => r.person))], keep = kept.length ? `you keep ${kept.length === 1 ? `${names.person(kept[0])}’s yes` : `the yes from ${everyone(kept, names)}`}` : '';
+  const left = [...new Set(openRows(rows).map((r) => r.person))], keep = kept.length ? `you keep ${kept.length > 1 ? `the yes from ${everyone(kept, names)}` : kept[0] === names.me ? 'your own yes' : `${whose(kept[0], names)} yes`}` : '', who = capital(called(last.person, names));
   // Only the newly asked are left: nobody else has to start again, and that is the news.
-  if (keep && instead.length && left.length === instead.length) return { who: names.person(last.person), text: `Now only ${everyone(instead, names)} ${instead.length === 1 ? 'has' : 'have'} to answer, because ${keep}.` };
-  return { who: names.person(last.person), text: `${instead.length ? `Still On asked ${everyone(instead, names)} instead` : 'Your new plan needs nobody else'}${keep && `, and ${keep}`}.` };
+  if (keep && instead.length && left.length === instead.length) return { who, text: `Now only ${everyone(instead, names)} ${does(instead, names, 'has', 'have')} to answer, because ${keep}.` };
+  return { who, text: `${instead.length ? `Still On asked ${everyone(instead, names)} instead` : 'Your new plan needs nobody else'}${keep && `, and ${keep}`}.` };
 }

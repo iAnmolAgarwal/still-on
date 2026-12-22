@@ -21,7 +21,7 @@ export function TaskPanel({ world, task, me }: { world: Pick<World, 'call'>; tas
   if (!data) return problem ? frame(null, <><h1>Still On couldn’t read this task.</h1><p role="alert">{curly(problem)}</p><Button kind="main" onClick={() => { setProblem(null); void load(); }}>Try again</Button></>) : frame(null, <h1 role="status">Still On is reading this task.</h1>, true);
   const { plan, question: q } = data;
   if (!plan) return frame(null, <><Block status="idle" title="This task" says="Not in a plan yet" /><h1>You don’t have to do anything here.</h1><p>To watch over a date, open Still On in your project.</p></>);
-  const n = namesOf(plan, q?.rescue.log), names = { ...n, task: (id: string) => curly(n.task(id)) }, title = curly(plan.title);
+  const n = namesOf(plan, q?.rescue.log), names = { ...n, me, task: (id: string) => curly(n.task(id)) }, title = curly(plan.title);
   const size = (o: Option) => (o.change.kind === 'shorten' ? `${o.change.days} ${o.change.days === 1 ? 'day' : 'days'}` : undefined);
 
   if (sent) {

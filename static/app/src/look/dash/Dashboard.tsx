@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { applyAnswers, repair as solve, workingDaysBetween, type Answer, type Api, type JiraEdit, type Reply, type Slip } from '../core';
 import type { World } from '../preview/memory';
 import { chain } from '../story';
-import { inTitles, list, longDay, namesOf, price, shortDay } from '../words';
+import { called, capital, inTitles, list, longDay, namesOf, price, shortDay, whose } from '../words';
 import { Answers } from './Answers';
 import { Changes } from './Changes';
 import { AnswerFor, DemoStrip } from './Demo';
@@ -11,7 +11,7 @@ import { Ideas, ideaKey, ideasTitle, OfferSheet, PickIdea, type Offered } from '
 import { chainOf, chartOf, factsOf, ideasOf, keyOf, openRows, peopleOf, withOthers } from './model';
 import { Pick, Plans } from './Plans';
 import { Recovery } from './Recovery';
-import { afterNo, answersNote, bare, clock, curly, dateNote, daysOf, dayMonth, editRows, everybody, everyone, goalName, happened, headline, launches, moneyNote, remindFrom, sinceWhen, unpriced, wonNote } from './say';
+import { afterNo, answersNote, bare, clock, curly, dateNote, daysOf, dayMonth, does, editRows, everybody, everyone, goalName, happened, headline, launches, moneyNote, remindFrom, sinceWhen, unpriced, wonNote } from './say';
 import { Schedule } from './Schedule';
 import { Partial } from './States';
 import { Button, Card, Icon, Logo, Tile, type IconName } from './ui';
@@ -26,15 +26,15 @@ const fitting = (texts: string[], lines: number) => { let used = 0, n = 0; while
 const AFTER: [IconName, string][] = [['people', 'You see every answer here.'], ['compare', 'After a no, Still On looks for another plan.'], ['save', 'Once everyone says yes, you save to Jira.'], ['undo', 'You can undo it for 7 days.']];
 const BEFORE: [IconName, string][] = [['compare', 'You see the plan and its cost.'], ['send', 'Your question goes out in Jira.'], ['save', 'Once everyone says yes, you save to Jira.'], ['undo', 'You can undo it for 7 days.']];
 
-export function Dashboard({ world, open, slip: first, passes, visit, demo }: Start & { /** The sample: its people are made up, so somebody answers for them. */ demo?: boolean; /** Opens an address outside this page. */ visit?: (url: string) => void; /** Only the sample uses this: its clock moves on around every answer. */ passes?: (when: 'before' | 'after') => void }) {
+export function Dashboard({ world, open, slip: first, me, reply, passes, visit, demo }: Start & { /** The reader. */ me: string; /** Opens the reader's own question. */ reply?: () => void; /** The sample: its people are made up, so somebody answers for them. */ demo?: boolean; /** Opens an address outside this page. */ visit?: (url: string) => void; /** Only the sample uses this: its clock moves on around every answer. */ passes?: (when: 'before' | 'after') => void }) {
   const [{ plan, incomplete, noticed }, setRead] = useState(open), [slip, setSlip] = useState(first), [rescue, setRescue] = useState(open.rescue), [picked, pick] = useState<string | null>(null);
   const [tried, setTried] = useState<({ for: string } & Api['tryslip']['reply']) | null>(null), [edits, setEdits] = useState<JiraEdit[]>([]);
   const [chosenRow, setRow] = useState<string | null>(null), [said, setSaid] = useState<string | null>(null), [busy, setBusy] = useState(false), [note, setNote] = useState<string | null>(null), [sure, setSure] = useState(false), [all, setAll] = useState(false), [editing, setEditing] = useState(false), [undone, setUndone] = useState(false);
-  const [idea, setIdea] = useState<string | null>(null), [writing, setWriting] = useState(false), [offers, setOffers] = useState<{ id: string; who: string; days: number }[]>([]), [refused, setRefused] = useState<string[]>([]);
+  const [idea, setIdea] = useState<string | null>(null), [writing, setWriting] = useState(false), [offers, setOffers] = useState<{ id: string; whose: string; days: number }[]>([]), [refused, setRefused] = useState<string[]>([]);
   const names = useMemo(() => { const n = namesOf(plan, rescue?.log), first = (s: string) => s.split(' ')[0];
     // First names, as long as only one person in the plan has it.
     const calls = (id: string | null | undefined) => { const all = n.person(id), short = first(all); return short.length > 1 && plan.people.filter((p) => first(p.name) === short).length === 1 && plan.people.some((p) => p.id === id) ? short : all; };
-    return { ...n, person: calls, task: (id: string) => curly(n.task(id)) }; }, [plan, rescue]), key = `${slip.task}:${slip.days}:${offers.map((o) => o.id).join()}`, turn = useRef(0);
+    return { ...n, me, myName: n.person(me), person: calls, task: (id: string) => curly(n.task(id)) }; }, [plan, rescue, me]), key = `${slip.task}:${slip.days}:${offers.map((o) => o.id).join()}`, turn = useRef(0);
 
   useEffect(() => {
     if (rescue) return;
@@ -56,9 +56,11 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
   const facts = seen;
   const rows = peopleOf(facts), row = rows.find((r) => keyOf(r) === chosenRow) ?? null, waiting = openRows(rows), late = facts.now.daysLate, saved = stage === 'saved';
   const people = [...new Set(rows.map((r) => r.person))], missing = [...new Set(waiting.map((r) => r.person))], possible = result?.kind !== 'impossible' && stage !== 'choosing';
+  // The reader can be one of the people asked. Nobody waits for themselves, and nobody asks themselves.
+  const others = people.filter((p) => p !== me), away = missing.filter((p) => p !== me), own = away.length < missing.length;
   const found = !rescue || stage === 'choosing' ? ideasOf(plan, at, result, options, [...refused, ...(rescue?.answers ?? []).flatMap((a) => (a.verdict === 'no' ? options.find((o) => o.id === a.option)?.change.task ?? [] : []))], 3, noticed) : [], ideas = possible ? [] : found;
-  const asking = rescue ? undefined : ideas.find((i) => ideaKey(i) === idea) ?? ideas[0], nos = rescue ? [...new Set(rescue.answers.filter((a) => a.verdict === 'no' && !rows.some((r) => r.ask.option.id === a.option && r.person === a.person)).map((a) => names.person(a.person)))] : [], no = rescue ? afterNo(rescue, rows, names) : null;
-  const short = result?.kind === 'impossible' ? Math.max(0, workingDaysBetween(plan.calendar, plan.goal.date, result.earliest) - 1) : 0, offer = !rescue && repairs.length === 1 && offers.some((o) => repairs[0].options.includes(o.id)) ? everyone(people, names) : null;
+  const asking = rescue ? undefined : ideas.find((i) => ideaKey(i) === idea) ?? ideas[0], nos = rescue ? [...new Set(rescue.answers.filter((a) => a.verdict === 'no' && !rows.some((r) => r.ask.option.id === a.option && r.person === a.person)).map((a) => capital(called(a.person, names))))] : [], no = rescue ? afterNo(rescue, rows, names) : null;
+  const short = result?.kind === 'impossible' ? Math.max(0, workingDaysBetween(plan.calendar, plan.goal.date, result.earliest) - 1) : 0, offer = !rescue && repairs.length === 1 && offers.some((o) => repairs[0].options.includes(o.id)) ? `${everyone(people, names)} ${does(people, names, 'says', 'say')}` : null;
   const log = rescue ? happened(rescue, names, people) : [], room = waiting.length ? 5 : said ? 4 : incomplete ? 6 : 7, fits = fitting(log.map((l) => l.text), room), changes = repair ? editRows(edits, plan, repair, names) : [], task = names.task(at.task);
 
   async function act<T>(call: Promise<Reply<T>>, done: (data: T) => void | Promise<void>) {
@@ -70,7 +72,7 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
     }
     setBusy(false);
   }
-  const write = (o: Offered) => asking && act(world.call('recordOption', { task: asking.task, change: { kind: 'shorten', task: asking.task, days: o.days }, hurt: o.hurt, loses: o.loses, ...(o.money === undefined ? {} : { money: o.money }) }), (made) => { setWriting(false); setIdea(null); setOffers([...offers, { id: made.id, who: asking.person ? names.person(asking.person) : 'Somebody', days: o.days }]); });
+  const write = (o: Offered) => asking && act(world.call('recordOption', { task: asking.task, change: { kind: 'shorten', task: asking.task, days: o.days }, hurt: o.hurt, loses: o.loses, ...(o.money === undefined ? {} : { money: o.money }) }), (made) => { setWriting(false); setIdea(null); setOffers([...offers, { id: made.id, whose: asking.person ? capital(whose(asking.person, names)) : 'Somebody’s', days: o.days }]); });
   const ask = () => repair && act(world.call('startRescue', { plan: plan.id, slip, repair: repair.id }), (d) => { setUndone(false); setRescue(d.rescue); });
   const answer = (a: Answer) => { if (!rescue) return; passes?.('before'); void act(world.call('answer', { rescue: rescue.id, version: rescue.version, answer: a }), (d) => { passes?.('after'); setRescue(d.rescue); setRow(null); setSure(false); }); };
   const now = rescue && { rescue: rescue.id, version: rescue.version };
@@ -85,15 +87,16 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
   });
 
   const again = rescue ? remindFrom(rescue) : 0, tooSoon = Date.now() < again, skipped = changes.filter((e) => e.skipped);
+  const alone = people.length > 0 && !others.length;
   const next = (): ReactNode => {
     if (!rescue && ideas.length && asking) return <><h3>{ideasTitle(ideas, names)}</h3><p>Right now, your earliest date is {shortDay(result!.kind === 'impossible' ? result!.earliest : plan.goal.date, plan.today)}.</p>
       <PickIdea ideas={ideas} chosen={ideaKey(asking)} names={names} choose={setIdea} />
       <Button kind="main" off={busy || !live} onClick={() => { setNote(null); setWriting(true); }}>See the question{arrow}</Button><p>Nobody is asked until you send it.</p></>;
     if (!rescue && (!repair || !possible || !facts.without.daysLate)) return <><h3>{facts.without.daysLate ? 'Ask for more help, or for a later date.' : 'You don’t have to do anything.'}</h3><p>{facts.without.daysLate ? `Your earliest date is ${result?.kind === 'impossible' ? longDay(result.earliest, plan.today) : 'not known yet'}.` : 'Your other tasks leave enough room for this delay.'}</p></>;
-    if (!rescue) return <><h3>{repairs.length > 1 ? `Choose one of these ${repairs.length} plans.` : `Ask ${everyone(people, names)}.`}</h3>
+    if (!rescue) return <><h3>{repairs.length > 1 ? `Choose one of these ${repairs.length} plans.` : alone ? 'You’re the only one this plan needs.' : `Ask ${everyone(others, names)}.`}</h3>
       {repairs.length > 1 && <Pick repairs={repairs} chosen={repair!.id} names={names} choose={pick} />}
-      <Button kind="main" off={busy || !live} onClick={() => void ask()}>{people.length > 3 ? `Ask these ${people.length} people` : repairs.length > 1 ? `Ask ${everyone(people, names)}` : 'Send the question'}{arrow}</Button>
-      <p>{people.length > 1 ? 'Each of them gets' : `${everyone(people, names)} gets`} one question in Jira. No task date changes until everyone says yes.</p></>;
+      <Button kind="main" off={busy || !live} onClick={() => void ask()}>{alone ? 'Send yourself the question' : others.length > 3 ? `Ask these ${others.length} people` : repairs.length > 1 ? `Ask ${everyone(others, names)}` : 'Send the question'}{arrow}</Button>
+      <p>{alone ? 'You get one question in Jira. No task date changes until you say yes.' : `${others.length > 1 ? 'Each of them gets' : `${everyone(others, names)} gets`} one question in Jira${others.length < people.length ? ', and so do you' : ''}. No task date changes until everyone says yes.`}</p></>;
     if (stage === 'choosing') return <><h3>{ideas.length ? 'Ask somebody else.' : 'Choose another plan.'}</h3><p>With the answers so far, no plan makes your date.{ideas.length > 0 && ' Go back and choose another question.'}</p><Button kind="main" off={busy} onClick={() => void drop()}>Go back to the plans{arrow}</Button></>;
     if (stage === 'agreed') return <><h3>Save {changes.length} {changes.length === 1 ? 'change' : 'changes'} to Jira.</h3>
       <p>{skipped.length > 0 && `${list(skipped.map((e) => `“${e.title}”`))} will be skipped, and `}{changes.length - skipped.length}{skipped.length ? ' other' : ''} {changes.length - skipped.length === 1 ? 'task gets' : 'tasks get'} new dates. Until you save, your team still sees the old ones.</p>
@@ -101,10 +104,11 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
     if (saved) return <><h3>You’re done.</h3><p>Your team can see the new dates in Jira. {rescue.record?.pageUrl && visit && <Button kind="link" onClick={() => visit(rescue.record!.pageUrl!)}>Open the decision page</Button>}</p>
       {/* The sentence itself says when saving again can help. */ said && <p className="said" role="status">{said} {/Save again/.test(said) && <Button kind="link" off={busy} onClick={() => void save()}>Save again</Button>}</p>}
       <Button kind="ghost" off={busy} onClick={() => void undo()}>Undo in Jira</Button></>;
-    const both = missing.length === 1 ? names.person(missing[0]) : missing.length > 2 ? `${missing.length} people` : everyone(missing, names);
-    return <><h3>{`You’re waiting for ${both}.`}</h3>
+    const both = away.length > 2 ? `${away.length} people` : everyone(away, names);
+    return <><h3>{!own ? `You’re waiting for ${both}.` : away.length ? `Your own answer and ${away.length > 1 ? `${away.length} others` : whose(away[0], names)} are still missing.` : 'Your own answer is still missing.'}</h3>
       <p>{sinceWhen(rescue, missing, names)}</p>
-      <Button kind="main" off={busy || tooSoon} onClick={() => void remind()}>{tooSoon ? `You can send a reminder from ${clock(again)}` : <>Send {missing.length === 1 ? names.person(missing[0]) : 'them'} a reminder{arrow}</>}</Button>
+      {!away.length && reply ? <Button kind="main" off={busy} onClick={reply}>Answer the question{arrow}</Button>
+        : <Button kind="main" off={busy || tooSoon} onClick={() => void remind()}>{tooSoon ? `You can send a reminder from ${clock(again)}` : <>Send {away.length === 1 ? names.person(away[0]) : 'them'} a reminder{arrow}</>}</Button>}
       <p>{sure ? <>You’ll lose the answers so far. <Button kind="link" onClick={() => void drop()}>Stop asking</Button> <Button kind="link" onClick={() => setSure(false)}>Keep going</Button></> : <>No task date changes until {everybody(rescue)} says yes. <Button kind="link" onClick={() => setSure(true)}>Choose another plan</Button></>}</p></>;
   };
 
@@ -117,14 +121,14 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
     <Tile icon="people" label="Answers" figure={String(asked ? people.length - missing.length : 0)} of={`of ${people.length}`} note={asked ? answersNote(rows, stage === 'asking' ? nos : []) : 'You don’t have to ask anybody.'} />
     <Tile icon="coin" label="Cost of this plan" figure={cost(repair?.money ?? 0)} note={moneyNote(repair, rescue?.options.concat(options) ?? options, names)} /></>}
   </> : <>
-    <Tile icon="days" label="Days to win back" figure={String(all4)} note="Working days only." />
+    <Tile icon="days" label={<><span className="wide">Days to win back</span><span className="slim">Days needed</span></>} figure={String(all4)} note="Working days only." />
     {ideas.length ? <Tile icon="people" label="Helpful questions" figure={String(ideas.length)} note="One yes is enough." /> : <Tile icon="compare" label={repairs.length > 1 ? 'Plans to compare' : 'Plans so far'} figure={String(repairs.length)} note={repairs.length > 1 && result && result.kind !== 'on-track' ? `From ${result.proof.possible.toLocaleString('en-GB')} combinations.` : 'More offers give you a choice.'} />}
     {possible ? <Tile icon="coin" label="Extra cost" figure={repair && repairs.length === 1 && unpriced(repair, options) ? 'Open' : cost(cheap)} of={dear > cheap ? `to ${cost(dear)}` : undefined} note={repairs.length > 1 ? `The ${cost(repairs[0].money)} plan hurts least.` : moneyNote(repair, options, names)} />
       : !rows.length ? <Tile icon="log" label="Offers so far" figure="0" note="Nobody has offered yet." /> : <Tile icon="flag" label="Earliest date" figure={result?.kind === 'impossible' ? shortDay(result.earliest, plan.today).replace(/^\w+ /, '') : 'Unknown'} note="With all offers so far." />}
   </>;
   const detail = !asked ? (repair && possible ? (repairs.length > 1 ? `This is what the ${cost(repair.money)} plan would win back.` : 'This is what the plan would win back.') : '') : facts.conditional || (facts.won < all4 && facts.won > 0) ? 'Only a yes moves your date.' : '';
-  const head = headline(plan, facts, task, rescue, possible, { ideas, earliestShort: short, offer, no: no?.who ?? null }), does = launches(plan);
-  const when = saved || !all4 ? `You ${does} on` : stage === 'agreed' ? `Once you save, you ${does} on` : <><span className="wide">If nothing else changes, you</span><span className="slim">For now, you</span> {does} on</>;
+  const head = headline(plan, facts, task, rescue, possible, { ideas, earliestShort: short, offer, no: no?.who ?? null }), on = launches(plan);
+  const when = saved || !all4 ? `You ${on} on` : stage === 'agreed' ? `Once you save, you ${on} on` : <><span className="wide">If nothing else changes, you</span><span className="slim">For now, you</span> {on} on</>;
   return (
     <main className={`dash ${asked ? 'asked' : 'choose'}${ideas.length ? ' open' : ''}`} aria-busy={!live}>
       <div className="left">
@@ -137,10 +141,10 @@ export function Dashboard({ world, open, slip: first, passes, visit, demo }: Sta
           <dl className="tiles"><Tile icon="flag" label={when} figure={shortDay(facts.now.finish, plan.today)} note={dateNote(late, head)} tone={late ? 'late' : 'yes'} />{tiles}</dl>
         </section>
         {all4 > 0 && <Recovery plan={plan} facts={facts} names={names} detail={detail} />}
-        {repairs.length > 0 && repair && <Plans plan={plan} repairs={repairs} chosen={repair.id} options={options} names={names} choose={pick} made={offer ? `${offers.at(-1)!.who}’s ${daysOf(offers.at(-1)!.days)} would make it possible.` : null} />}
-        {!rescue && result?.kind === 'impossible' && <Ideas ideas={ideas} goal={plan.goal.date} offers={rows.length ? { from: everyone(people, names), one: people.length === 1, to: result.earliest } : null} names={names} />}
+        {repairs.length > 0 && repair && <Plans plan={plan} repairs={repairs} chosen={repair.id} options={options} names={names} choose={pick} made={offer ? `${offers.at(-1)!.whose} ${daysOf(offers.at(-1)!.days)} would make it possible.` : null} />}
+        {!rescue && result?.kind === 'impossible' && <Ideas ideas={ideas} goal={plan.goal.date} offers={rows.length ? { from: capital(everyone(people, names)), has: does(people, names, 'has', 'have'), one: people.length === 1, to: result.earliest } : null} names={names} />}
         {stage === 'choosing' && <Ideas ideas={ideas} goal={plan.goal.date} offers={null} asked names={names} />}
-        {rescue && repair && (stage === 'agreed' || saved ? <Changes edits={changes} saved={saved} kept={kept} /> : <Answers noticed={noticed} plan={plan} rescue={rescue} rows={rows} options={rescue.options.concat(options)} names={names} />)}
+        {rescue && repair && (stage === 'agreed' || saved ? <Changes edits={changes} saved={saved ? capital(called(rescue.log.findLast((l) => /^Saved /.test(l.text))?.who, names)) : null} kept={kept} /> : <Answers noticed={noticed} plan={plan} rescue={rescue} rows={rows} options={rescue.options.concat(options)} names={names} />)}
       </div>
       <div className="rail">
         <section className="card next" aria-label="Next step"><p className="eyebrow">Next step</p>{next()}{note && !row && !writing && <p className="problem" role="alert">{note}</p>}</section>

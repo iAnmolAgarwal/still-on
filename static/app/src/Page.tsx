@@ -100,7 +100,7 @@ export function Page({ backend: raw }: { backend: Backend }) {
     case 'dashboard': break;
   }
 
-  const { read, slip } = screen, names = namesOf(read.plan, rescue?.log);
+  const { read, slip } = screen, names = { ...namesOf(read.plan, rescue?.log), me: setup?.me };
   const waits = !demo && rescue?.stage === 'asking' && rescue.chosen ? agreement(rescue.chosen, rescue.options, rescue.answers).waiting.find((w) => w.person === setup?.me) : undefined;
   const mine = waits && applyAnswers(rescue!.options, rescue!.answers).options.find((o) => o.id === waits.option);
   const answer = async (a: Answer) => {
@@ -118,8 +118,8 @@ export function Page({ backend: raw }: { backend: Backend }) {
       <Waiting call={pending} />
       {notes}
       {kept.length > 0 && <p className="around" role="status">{leftAlone(kept, names)}</p>}
-      {title && <aside className="around"><b>You have a question to answer, too.</b> {title} <Button kind="line" onClick={() => setAsked(true)}>Answer it</Button></aside>}
-      <Safe key={round} instead={broken}><Dashboard world={desk} open={read} slip={slip} visit={raw.open} demo={demo} /></Safe>
+      {title && <aside className="around"><b>You have a question to answer.</b> {title} <Button kind="line" onClick={() => setAsked(true)}>Answer it</Button></aside>}
+      <Safe key={round} instead={broken}><Dashboard world={desk} open={read} slip={slip} me={setup?.me ?? ''} reply={title ? () => setAsked(true) : undefined} visit={raw.open} demo={demo} /></Safe>
       {asked && title && <Sheet label={title} close={() => setAsked(false)} end="Close without answering"><AnswerForm plan={read.plan} rescue={rescue!} option={mine!} person={setup!.me} names={names} busy={!!pending} problem={null} send={(a) => void answer(a)} own /></Sheet>}
       {more}
     </>
