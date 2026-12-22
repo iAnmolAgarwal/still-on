@@ -5,14 +5,16 @@
  *
  * It is made in small steps. Each call does as many as fit into its time and says how far it is.
  */
+import type { Api } from '../core/api';
 import type { Change, Option, TaskId } from '../core/types';
 import { firstLaunchDay, sampleLaunch, type Sample } from './engine';
-import { ask, blockType, fetchTasks, few, findFields, link, MARK, myPermissions, searchTasks, type Mark, type Seen } from './jira';
+import { ask, blockType, fetchTasks, few, findFields, link, MARK, myPermissions, searchTasks, type Mark, type Permission, type Seen } from './jira';
 import { dayIn } from './plan';
 import { path, type Caller } from './ports';
 import { addTo, forgetRescues, plansIn, plansWatching, takeFrom, writeOptions, writePlanRecord, planKey } from './records';
 import { explain, JiraRefused, stop } from './trouble';
 import { dayFrom } from './valid';
+import { list } from './words';
 
 export const SAMPLE_LABEL = 'still-on-sample';
 const PER_STEP = 10;
@@ -77,16 +79,22 @@ function launchIn(value: unknown, today: string): string {
   return launch;
 }
 
-export async function addSample(caller: Caller, projectKey: unknown, launch?: unknown): Promise<{ plan: string; made: number; total: number }> {
+/** What adding the sample takes. Deleting is only needed to remove it, and new company-managed projects give that to nobody. */
+export const TO_ADD = ['CREATE_ISSUES', 'EDIT_ISSUES', 'LINK_ISSUES', 'TRANSITION_ISSUES'] as const;
+const WORDS = { CREATE_ISSUES: 'create', EDIT_ISSUES: 'edit', LINK_ISSUES: 'link', TRANSITION_ISSUES: 'move' };
+/** For the page to say before and after adding. */
+export const cantRemove = (may: Set<Permission>): { cantRemove?: string } => (TO_ADD.every((p) => may.has(p)) && !may.has('DELETE_ISSUES')
+  ? { cantRemove: "You can't delete tasks in this project, so the sample's tasks stay in Jira until somebody who can deletes them. A Jira admin can give you that right." } : {});
+
+export async function addSample(caller: Caller, projectKey: unknown, launch?: unknown): Promise<Api['addSample']['reply']> {
   const { store, now } = caller.world;
   if (typeof projectKey !== 'string' || !projectKey || projectKey !== caller.projectKey) throw stop('bad-input', 'Open Still On in the project that should get the sample.');
   let state = await store.get<State>(stateKey(projectKey));
   if (state?.removing) throw stop('bad-input', 'The sample is being removed right now. Add it again when that is finished.');
   // Every time, because somebody else can be the one who goes on with it.
-  const may = await myPermissions(caller, projectKey, ['CREATE_ISSUES', 'EDIT_ISSUES', 'LINK_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES']);
-  const words = { CREATE_ISSUES: 'create', EDIT_ISSUES: 'edit', LINK_ISSUES: 'link', TRANSITION_ISSUES: 'move', DELETE_ISSUES: 'delete' } as const;
-  const missing = (Object.keys(words) as (keyof typeof words)[]).filter((p) => !may.has(p));
-  if (missing.length) throw stop('not-allowed', `To add the sample and remove it again, you need permission to ${missing.map((p) => words[p]).join(', ')} tasks in this project. Try a project where you are an admin.`);
+  const may = await myPermissions(caller, projectKey, [...TO_ADD, 'DELETE_ISSUES']);
+  const missing = TO_ADD.filter((p) => !may.has(p));
+  if (missing.length) throw stop('not-allowed', `To add the sample, you need permission to ${list(missing.map((p) => WORDS[p]))} tasks in this project. Try a project where you have it.`);
   if (!state) {
     const [me, project] = await Promise.all([ask(caller, 'user', 'GET', path`/rest/api/3/myself`), ask(caller, 'user', 'GET', path`/rest/api/3/project/${projectKey}`)]);
     const timeZone = me.timeZone ?? 'UTC';
@@ -98,7 +106,7 @@ export async function addSample(caller: Caller, projectKey: unknown, launch?: un
   const all = pieces(sample, state.id);
   const steps = stepsFor(all);
   const total = steps.reduce((n, s) => n + s.count, 0);
-  const progress = (s: State) => ({ plan: s.id, made: steps.slice(0, s.done).reduce((n, step) => n + step.count, 0), total });
+  const progress = (s: State) => ({ plan: s.id, made: steps.slice(0, s.done).reduce((n, step) => n + step.count, 0), total, ...cantRemove(may) });
 
   // A few seconds per call, so the page can show that something is happening.
   const pause = now().getTime() + 4000;
@@ -251,42 +259,58 @@ async function makePlan(caller: Caller, state: State, sample: Sample) {
  * Removes the sample of the open project: only tasks that were recorded when they were made and still carry the mark.
  * The mark alone proves nothing, because it goes along when somebody copies a task and anybody who can edit can write it.
  */
-export async function removeSample(caller: Caller): Promise<{ removed: number; left: number }> {
+export async function removeSample(caller: Caller): Promise<Api['removeSample']['reply']> {
   const { store, now } = caller.world;
   const project = caller.projectKey;
   const state = project ? await store.get<State>(stateKey(project)) : undefined;
   if (!project || !state) return { removed: 0, left: 0 };
-  if (!(await myPermissions(caller, project, ['DELETE_ISSUES'])).has('DELETE_ISSUES')) throw stop('not-allowed', 'You need permission to delete tasks in this project to remove the sample.');
+  const may = await myPermissions(caller, project, ['EDIT_ISSUES', 'DELETE_ISSUES']);
+  if (!may.size) throw stop('not-allowed', 'You need permission to edit tasks in this project to remove the sample.');
   if (!state.removing) await store.set(stateKey(project), { ...state, removing: true });
   await takeFrom(store, plansIn(project), state.id);
   await takeFrom(store, plansWatching(project), state.id);
   const ours = (await fetchTasks(caller, 'user', Object.values(state.keys))).filter((t) => t.mark.sample === state.id);
   const kept: Seen[] = [];
+  // Jira doesn't let this person delete these. Still On forgets the sample all the same, or nobody could add a new one.
+  const locked: Seen[] = may.has('DELETE_ISSUES') ? [] : [...ours];
   let removed = 0;
-  for (let i = 0; i < ours.length && now().getTime() < caller.deadline - 6000; i += 5) {
+  for (let i = 0; may.has('DELETE_ISSUES') && i < ours.length && now().getTime() < caller.deadline - 6000; i += 5) {
     await few(ours.slice(i, i + 5), async (task) => {
       try { await ask(caller, 'user', 'DELETE', path`/rest/api/3/issue/${task.key}`); removed += 1; } catch (error) {
         if (error instanceof JiraRefused && error.status === 404) { removed += 1; return; }
         if (error instanceof JiraRefused && error.status === 400) { kept.push(task); return; }
+        if (error instanceof JiraRefused && error.status === 403) { locked.push(task); return; }
         throw explain(error, 'remove the sample');
       }
     }, 5);
   }
-  const left = ours.length - removed - kept.length;
+  const left = ours.length - removed - kept.length - locked.length;
   if (left > 0) return { removed, left };
   // The search can still list what was just deleted, so what it finds is read once more.
   const { tasks: labelled } = await searchTasks(caller, 'user', `project = "${project}" AND labels = "${SAMPLE_LABEL}"`, 200);
-  const unsure = (await fetchTasks(caller, 'user', labelled.map((t) => t.key))).filter((t) => !kept.some((k) => k.key === t.key));
+  const unsure = (await fetchTasks(caller, 'user', labelled.map((t) => t.key))).filter((t) => ![...kept, ...locked].some((k) => k.key === t.key));
   await few(Object.values(state.keys), (task) => writeOptions(store, task, []));
   await forgetRescues(store, state.id);
   await store.remove([planKey(state.id), stateKey(project)]);
-  if (kept.length || unsure.length) {
+  const reasons = [
+    ...(kept.length ? [`Somebody added subtasks to ${keysText(kept)}.`] : []),
+    ...(unsure.length ? [`${keysText(unsure)} ${unsure.length === 1 ? "has the sample label, but Still On can't be sure that it made it" : "have the sample label, but Still On can't be sure that it made them"}.`] : []),
+  ];
+  if (locked.length) {
+    const one = locked.length === 1;
+    const found = locked.every((t) => labelled.some((l) => l.key === t.key)) ? ` In Jira, search for labels = "${SAMPLE_LABEL}" to see them all.` : '';
+    throw stop('bad-input', [`The sample is gone from Still On, but ${locked.length} sample ${one ? 'task stays' : 'tasks stay'} in Jira: ${keysText(locked)}. You can't delete tasks in this project. Ask somebody who can to delete ${one ? 'it' : 'them'}, or ask a Jira admin for that right.${found}`, ...reasons].join(' '));
+  }
+  if (reasons.length) {
     const one = kept.length + unsure.length === 1;
-    const reasons = [
-      ...(kept.length ? [`Somebody added subtasks to ${kept.map((t) => t.key).join(', ')}.`] : []),
-      ...(unsure.length ? [`${unsure.map((t) => t.key).join(', ')} ${unsure.length === 1 ? "has the sample label, but Still On can't be sure that it made it" : "have the sample label, but Still On can't be sure that it made them"}.`] : []),
-    ];
-    throw stop('bad-input', `The sample is gone, except ${[...kept, ...unsure].map((t) => t.key).join(', ')}. ${reasons.join(' ')} Delete ${one ? 'it' : 'them'} in Jira if you don't need ${one ? 'it' : 'them'}.`);
+    throw stop('bad-input', `The sample is gone, except ${keysText([...kept, ...unsure])}. ${reasons.join(' ')} Delete ${one ? 'it' : 'them'} in Jira if you don't need ${one ? 'it' : 'them'}.`);
   }
   return { removed, left: 0 };
+}
+/** "KET-1, KET-2", and for many in a row "KET-1 to KET-28". */
+function keysText(tasks: Seen[]): string {
+  const parts = tasks.map(({ key }) => ({ key, project: key.replace(/\d+$/, ''), n: Number(/\d+$/.exec(key)![0]) })).sort((a, b) => a.project.localeCompare(b.project) || a.n - b.n);
+  const runs: (typeof parts)[] = [];
+  for (const p of parts) { const last = runs.at(-1)?.at(-1); if (last && last.project === p.project && last.n + 1 === p.n) runs.at(-1)!.push(p); else runs.push([p]); }
+  return runs.flatMap((run) => (run.length > 10 ? [`${run[0]!.key} to ${run.at(-1)!.key}`] : run.map((p) => p.key))).join(', ');
 }

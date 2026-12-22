@@ -195,9 +195,95 @@ describe('the sample launch', () => {
   it('says why it cannot be added: a demanding project, or a missing permission', async () => {
     expect((await problem('addSample', empty({ required: ['Cost centre'] }).as('boss'), { projectKey: 'KET' })).text).toContain('Cost centre');
     const s = empty();
-    s.jira.projects.get('KET')!.cant.set('boss', new Set(['DELETE_ISSUES']));
-    expect((await problem('addSample', s.as('boss'), { projectKey: 'KET' })).text).toContain('permission to delete tasks');
+    s.jira.projects.get('KET')!.cant.set('boss', new Set(['LINK_ISSUES', 'TRANSITION_ISSUES', 'DELETE_ISSUES']));
+    expect((await problem('addSample', s.as('boss'), { projectKey: 'KET' })).text).toBe('To add the sample, you need permission to link and move tasks in this project. Try a project where you have it.');
     expect(s.jira.issues.size).toBe(0);
+  });
+
+  describe('where people may not delete tasks, as in a new company-managed project', () => {
+    const STAYS = "You can't delete tasks in this project, so the sample's tasks stay in Jira until somebody who can deletes them. A Jira admin can give you that right.";
+    const keeping = () => { const s = empty(); s.jira.projects.get('KET')!.cant.set('boss', new Set(['DELETE_ISSUES'])); return s; };
+
+    it('is added all the same, and the page can say before and after that its tasks will stay', async () => {
+      const s = keeping();
+      expect((await ok('setup', s.as('boss'), {})).cantRemove).toBe(STAYS);
+      const reply = await add(s);
+      expect(reply).toMatchObject({ made: reply.total, cantRemove: STAYS });
+      expect((await ok('readPlan', s.as('boss'), { plan: reply.plan })).plan.tasks.length).toBeGreaterThan(5);
+      // Nothing to say where the right is there, or where the sample can't be added anyway.
+      expect((await ok('setup', empty().as('boss'), {})).cantRemove).toBeUndefined();
+      expect((await add(empty()))).not.toHaveProperty('cantRemove');
+      s.jira.projects.get('KET')!.cant.set('boss', new Set(['DELETE_ISSUES', 'CREATE_ISSUES']));
+      expect((await ok('setup', s.as('boss'), {})).cantRemove).toBeUndefined();
+    });
+
+    it('goes on after it stopped halfway, and makes nothing twice', async () => {
+      const s = keeping();
+      for (const at of [1, 2, 3]) {
+        let calls = 0;
+        s.jira.fail((r) => r.method === 'POST' && ++calls >= at, { status: 503 }, 9);
+        await handle('addSample', s.as('boss'), { projectKey: 'KET' });
+        s.jira.heal();
+      }
+      const { plan } = await add(s);
+      const parts = [...s.jira.issues.values()].map((i) => i.properties['still-on'].part);
+      expect(new Set(parts).size).toBe(parts.length);
+      expect((await ok('setup', s.as('boss'), {})).plans).toMatchObject([{ id: plan, demo: true }]);
+    });
+
+    it('is forgotten when it is removed, names what stays and who can help, and can be added again', async () => {
+      const s = keeping();
+      const { plan } = await add(s);
+      const tasks = [...s.jira.issues.keys()];
+      const why = await problem('removeSample', s.as('boss'), {});
+      // The page takes this beginning for "done".
+      expect(why.text).toBe(`The sample is gone from Still On, but ${tasks.length} sample tasks stay in Jira: ${tasks[0]} to ${tasks.at(-1)}. You can't delete tasks in this project. Ask somebody who can to delete them, or ask a Jira admin for that right. In Jira, search for labels = "still-on-sample" to see them all.`);
+      expect([...s.jira.issues.keys()]).toEqual(tasks);
+      expect((await ok('setup', s.as('boss'), {})).plans).toEqual([]);
+      expect([...s.store.data.keys()].filter((k) => !/^(fields|plans:|watching:)/.test(k))).toEqual([]);
+      expect((await problem('readPlan', s.as('boss'), { plan })).code).toBe('not-found');
+      expect(await ok('removeSample', s.as('boss'), {})).toEqual({ removed: 0, left: 0 });
+      const second = await add(s);
+      expect(second.plan).not.toBe(plan);
+      expect(s.jira.issues.size).toBe(tasks.length * 2);
+      const { plan: read } = await ok('readPlan', s.as('boss'), { plan: second.plan });
+      expect(read.tasks.some((t) => tasks.includes(t.id))).toBe(false);
+    });
+
+    it('frees the page when it is removed halfway through adding', async () => {
+      const s = keeping();
+      s.jira.fail((r) => r.path.endsWith('/issueLink'), { status: 503 }, 99);
+      await problem('addSample', s.as('boss'), { projectKey: 'KET' });
+      s.jira.heal();
+      const made = s.jira.issues.size;
+      expect(made).toBeGreaterThan(10);
+      expect((await problem('removeSample', s.as('boss'), {})).text).toContain(`${made} sample tasks stay in Jira`);
+      await add(s);
+      expect((await ok('setup', s.as('boss'), {})).plans).toHaveLength(1);
+    });
+
+    it('is not left half removed when Jira refuses to delete only then', async () => {
+      const s = empty();
+      await add(s);
+      const n = s.jira.issues.size;
+      let deleted = 0;
+      s.jira.fail((r) => r.method === 'DELETE' && ++deleted > 5, { status: 403 }, 99);
+      const why = await removed(s);
+      s.jira.heal();
+      expect(why).toMatch(/^The sample is gone from Still On, but/);
+      expect(s.jira.issues.size).toBe(n - 5);
+      for (const key of s.jira.issues.keys()) expect(why.includes(key) || / to /.test(why)).toBe(true);
+      expect((await ok('setup', s.as('boss'), {})).plans).toEqual([]);
+      await add(s);
+    });
+
+    it('can not be taken from the others by somebody who may only look', async () => {
+      const s = empty();
+      const { plan } = await add(s);
+      s.jira.projects.get('KET')!.cant.set('rob', new Set(['EDIT_ISSUES', 'DELETE_ISSUES', 'CREATE_ISSUES']));
+      expect(await problem('removeSample', s.as('rob'), {})).toMatchObject({ code: 'not-allowed', text: 'You need permission to edit tasks in this project to remove the sample.' });
+      expect((await ok('setup', s.as('boss'), {})).plans).toMatchObject([{ id: plan }]);
+    });
   });
 
   it('is removed without a trace, and nothing else is', async () => {

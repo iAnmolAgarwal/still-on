@@ -9,7 +9,7 @@ import { recordPage } from './page';
 import { canOverlap, circleProblem, datesOf, dayIn, factsOf, look, notice, openPlan, openPlanInside, planAndNotes, toPlan, watchProjects, wholeProject, type View } from './plan';
 import { once, path, type Caller } from './ports';
 import { same } from './same';
-import { addSample, removeSample } from './sample';
+import { addSample, cantRemove, removeSample, TO_ADD } from './sample';
 import {
   isOpen, addTo, flip, forgetRescue, plansIn, plansWatching, readCurrents, readOptions, readRescue, takePlace,
   valueNow, writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
@@ -59,7 +59,7 @@ const setup: Handler<'setup'> = async (caller) => {
   if (!key) throw stop('bad-input', 'Open Still On from a Jira project.');
   const { store } = caller.world;
   const [may, ids] = await Promise.all([
-    myPermissions(caller, key, ['BROWSE_PROJECTS', 'EDIT_ISSUES', 'CREATE_ISSUES']),
+    myPermissions(caller, key, ['BROWSE_PROJECTS', ...TO_ADD, 'DELETE_ISSUES']),
     store.get<string[]>(plansIn(key)),
   ]);
   // An AI can name any project, so the names of its plans are only for people who can open it.
@@ -80,7 +80,7 @@ const setup: Handler<'setup'> = async (caller) => {
     }
   }
   return {
-    projectKey: key, me: caller.person, canEdit: may.has('EDIT_ISSUES'), missing,
+    projectKey: key, me: caller.person, canEdit: may.has('EDIT_ISSUES'), missing, ...cantRemove(may),
     plans: records.map((r) => ({ id: r.id, title: r.title, date: r.date, tasks: r.own.length, demo: r.sample })),
   };
 };

@@ -36,6 +36,8 @@ export interface Setup {
   plans: { id: string; title: string; date: Day; tasks: number; demo: boolean }[];
   /** What is missing before Plan B can read this project, in plain words with one action each. Empty when ready. */
   missing: { text: string; action?: 'pick-date' | 'pick-tasks' | 'add-dates' }[];
+  /** Set when this person can add the sample here but not delete its tasks. A sentence to show next to that button. */
+  cantRemove?: string;
 }
 
 /**
@@ -80,8 +82,11 @@ export interface Api {
   forgetOption: { ask: { task: TaskId; option: string }; reply: { done: true } };
   /** Makes a part of the sample and says how far it is. Call it again until `made` equals `total`. */
   /** `launch` is a working day, at least 19 working days away. Without it, the launch is on the first possible day. */
-  addSample: { ask: { projectKey: string; launch?: Day }; reply: { plan: string; made: number; total: number } };
-  /** Removes a part, too. Call it again until `left` is 0. */
+  addSample: { ask: { projectKey: string; launch?: Day }; reply: { plan: string; made: number; total: number; /** As in `Setup`. */ cantRemove?: string } };
+  /**
+   * Removes a part, too. Call it again until `left` is 0. If tasks have to stay in Jira, the sample is gone from Still On
+   * all the same, and the reply is a problem whose text begins with "The sample is gone" and names them.
+   */
   removeSample: { ask: Record<string, never>; reply: { removed: number; left: number } };
 }
 export type Call = keyof Api;

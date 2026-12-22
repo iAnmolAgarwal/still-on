@@ -67,10 +67,10 @@ The plan is read twice: as the person and as the app. Hidden tasks count in the 
 ## Trying it
 
 1. Open the install link as a site admin and pick a site with Jira.
-2. Open any project where you may create tasks, then **Still On** in its navigation.
+2. Open any project where you may create, edit, link and move tasks, then **Still On** in its navigation.
 3. Add the sample launch. It makes 28 tasks in the open project in a few short steps. Its people are made up, so no accounts are created and one person can play every role.
 4. Say that "Print the boxes" is four days late, pick a repair, answer for each person, save, look at the tasks in Jira, undo.
-5. Remove the sample. Only tasks that were recorded when the sample made them are deleted. Copies, and tasks from a call that died before it could record them, stay and are named. A decision page in Confluence stays, because the app has no permission to delete pages.
+5. Remove the sample. This needs the right to delete tasks, which new company-managed projects give to nobody, not even to the admin who made them. Without it the page says so before the sample is added. Removing then clears Still On, names the tasks that stay in Jira and says who can delete them. Only tasks that were recorded when the sample made them are deleted. Copies, and tasks from a call that died before it could record them, stay and are named. A decision page in Confluence stays, because the app has no permission to delete pages.
 
 The sample goes into the open project because creating a project needs the "Manage Jira global settings" permission at install and a Jira admin afterwards.
 
