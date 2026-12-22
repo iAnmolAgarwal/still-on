@@ -52,7 +52,7 @@ export function suggestOptions({ plan, slips = [], finished, known = [] }: Evide
       if (less >= 1) {
         shorter.push({
           id: `evidence:shorten:${task.id}`, change: { kind: 'shorten', task: task.id, days: less }, ask: [task.owner], hurt: 2,
-          loses: `The spare time in "${task.title}"`, source: 'evidence',
+          how: `Do "${task.title}" in ${usual} working day${usual === 1 ? '' : 's'}`, loses: `the spare time in "${task.title}"`, source: 'evidence',
           evidence: [{ text: `${list(alike.map((f) => f.id))} were the same kind of work and took ${list(alike.map((f) => String(f.days)))} working days. ${task.id} is planned for ${m.work[t]}. Would ${usual} be enough?`, tasks: alike.map((f) => f.id) }],
         });
       }
@@ -66,7 +66,7 @@ export function suggestOptions({ plan, slips = [], finished, known = [] }: Evide
       if (best) {
         other.push({
           id: `evidence:handover:${task.id}`, change: { kind: 'handover', task: task.id, to: best.p.id }, ask: [best.p.id, task.owner], hurt: 3,
-          loses: `${best.p.name}'s free days, and the time to explain "${task.title}"`, source: 'evidence',
+          how: `Let ${best.p.name} do "${task.title}"`, loses: `the free days ${best.p.name} has then`, source: 'evidence',
           evidence: [{ text: `${best.p.name} finished ${list(best.did.map((f) => f.id))}, the same kind of work, and has nothing else planned on the days of ${task.id}. Could ${best.p.name} take it over from ${nameOf(m, task.owner)}?`, tasks: best.did.map((f) => f.id) }],
         });
       }
@@ -75,7 +75,7 @@ export function suggestOptions({ plan, slips = [], finished, known = [] }: Evide
       const text: Evidence = { text: `No other task waits for ${task.id}, and no date depends on it. Does it have to happen?`, tasks: [task.id] };
       other.push({
         id: `evidence:skip:${task.id}`, change: { kind: 'skip', task: task.id }, ask: [task.owner], hurt: 3,
-        loses: `"${task.title}" would not happen`, source: 'evidence', evidence: [text],
+        how: `Drop "${task.title}"`, loses: `"${task.title}"`, source: 'evidence', evidence: [text],
       });
     }
   }
