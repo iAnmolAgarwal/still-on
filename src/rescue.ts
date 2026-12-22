@@ -1,0 +1,129 @@
+/** What a rescue is allowed to do next, and what Jira must look like when it is saved. No calls to Jira here. */
+import type { Displaced, RescueStage } from '../core/api';
+import type { Answer, Option, Plan, Repair, RepairResult, Slip, TaskId } from '../core/types';
+import type { Fact, RescueRecord, TaskEdit } from './records';
+import { factsOf, notice, type View } from './plan';
+import { agreement, solve } from './engine';
+import { tasksIn } from './hide';
+import { changeText, clean, daysText, namesFrom, type Names } from './words';
+
+/** The slip people are looking at, plus everything else that is late, so no lateness is left out of the sum. */
+export function allSlips(view: View, slip: Slip): Slip[] {
+  return [slip, ...notice(view).filter((s) => s.task !== slip.task)];
+}
+
+/** Recorded and suggested options plus every offer. Offers live in the answers, because the core puts them in place itself. */
+export const everyOption = (r: { options: Option[]; answers: Answer[] }): Option[] => [...r.options, ...r.answers.flatMap((a) => (a.verdict === 'counter' ? [a.offer] : []))];
+export const waitingFor = (r: RescueRecord) => (r.chosen ? agreement(r.chosen, r.options, r.answers).waiting : []);
+
+export const mergeOptions = (first: Option[], more: Option[]) => [...first, ...more.filter((m) => !first.some((f) => f.id === m.id))];
+
+/** Tasks whose dates, owner, status or links in Jira differ from what the rescue was calculated from. */
+export function changedTasks(before: Record<TaskId, Fact>, view: View): TaskId[] {
+  const now = factsOf(view);
+  const known = Object.keys(before);
+  return known.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(now[k])).sort();
+}
+
+const says = (f: Fact | undefined, names: Names) => (f ? [`${f.start ?? '?'} to ${f.end ?? '?'}`, names.person(f.owner), f.skipped ? 'skipped' : f.status].join(', ') : 'no longer there');
+
+/**
+ * Jira moved on after people answered. Only agreements about a task that changed are dropped; for a handover,
+ * also when the new owner's own work changed. Everybody else's answer stays.
+ */
+export function catchUp(record: RescueRecord, view: View, plan: Plan, at: string): RescueRecord {
+  const changed = new Set(changedTasks(record.facts, view));
+  if (!changed.size) return record;
+  const names = namesFrom(plan);
+  const now = factsOf(view);
+  const touches = (o: Option | undefined) => !!o && (tasksIn(o.change).some((k) => changed.has(k))
+    || (o.change.kind === 'handover' && [...changed].some((k) => record.facts[k]?.owner === (o.change as { to: string }).to || now[k]?.owner === (o.change as { to: string }).to)));
+  const every = everyOption(record);
+  const optionOf = (a: Answer) => (a.verdict === 'counter' ? a.offer : every.find((o) => o.id === a.option));
+  const direct = record.answers.filter((a) => a.verdict !== 'no' && (touches(optionOf(a)) || touches(every.find((o) => o.id === a.option))));
+  // An offer that is gone takes the answers other people gave to it along.
+  const lost = new Set(direct.flatMap((a) => (a.verdict === 'counter' ? [a.offer.id] : [])));
+  const dropped = record.answers.filter((a) => direct.includes(a) || lost.has(a.option));
+  const moved = notice(view).find((s) => s.task === record.slip.task);
+  const log = [...changed].map((k) => ({ at, who: 'plan-b' as const, tasks: [k], text: `${names.task(k)} changed in Jira: ${says(record.facts[k], names)} → ${says(now[k], names)}.` }));
+  for (const a of dropped) {
+    const option = optionOf(a)!;
+    log.push({ at, who: 'plan-b', tasks: tasksIn(option.change), text: `${names.person(a.person)}'s yes no longer counts, because it was about a task that changed: ${changeText(option.change, names)}.` });
+  }
+  const gone = new Set(dropped.flatMap((a) => [a.option, ...(a.verdict === 'counter' ? [a.offer.id] : [])]));
+  return {
+    ...record,
+    facts: factsOf(view),
+    slip: moved && moved.days !== record.slip.days ? { ...moved, ...(record.slip.reason ? { reason: record.slip.reason } : {}) } : record.slip,
+    answers: record.answers.filter((a) => !dropped.includes(a)),
+    asked: record.asked.filter((id) => !gone.has(id)),
+    log: [...record.log, ...log],
+  };
+}
+
+/** Works out the best plan again and what that means for the rescue. */
+export function recalculate(record: RescueRecord, view: View, plan: Plan, at: string): { record: RescueRecord; result: RepairResult } {
+  const result = solve(plan, allSlips(view, record.slip), record.options, record.answers);
+  const chosen = pick(result, record.chosen);
+  const stage: RescueStage = !chosen ? 'choosing' : chosen.toAsk.length ? 'asking' : 'agreed';
+  const names = namesFrom(plan);
+  const log = [...record.log];
+  const same = chosen && record.chosen && sameSet(chosen.options, record.chosen.options);
+  if (result.kind === 'on-track') log.push({ at, who: 'plan-b', text: 'The date holds without any change now.' });
+  else if (!chosen) log.push({ at, who: 'plan-b', text: `No plan makes the date any more. The earliest date possible is ${result.kind === 'impossible' ? result.earliest : 'unknown'}.` });
+  else if (!same) {
+    const about = everyOption(record).filter((o) => chosen.options.includes(o.id));
+    log.push({ at, who: 'plan-b', tasks: about.flatMap((o) => tasksIn(o.change)), text: `The best plan is now: ${about.map((o) => changeText(o.change, names)).join('; ')}.` });
+  }
+  if (stage === 'agreed' && record.stage !== 'agreed') log.push({ at, who: 'plan-b', text: 'Everybody has agreed. Nothing in Jira changes until somebody saves.' });
+  return { record: { ...record, chosen, stage, log }, result };
+}
+const sameSet = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+
+/** Stay with the plan people are being asked about if it still works, then with one of the same kind, then the cheapest. */
+function pick(result: RepairResult, before: Repair | null): Repair | null {
+  if (result.kind !== 'plans') return null;
+  return result.repairs.find((r) => before && sameSet(r.options, before.options))
+    ?? result.repairs.find((r) => before && r.styles.some((s) => before.styles.includes(s)))
+    ?? result.repairs[0] ?? null;
+}
+
+/** What has to change in Jira so that it says what was agreed. Tasks without a date in a field never get one invented. */
+export function editsFor(record: RescueRecord, view: View, plan: Plan): TaskEdit[] {
+  if (!record.chosen) return [];
+  const edits: TaskEdit[] = [];
+  const pushed = new Set(allSlips(view, record.slip).map((s) => s.task));
+  const add = (task: TaskId, field: TaskEdit['field'], from: string | null, to: string | null) => { if (from !== to) edits.push({ task, field, from, to }); };
+  for (const task of plan.tasks) {
+    const slot = record.chosen.schedule[task.id];
+    const seen = view.tasks.get(task.id);
+    if (!slot || !seen || seen.status === 'done') continue;
+    if (slot.skipped) { add(task.id, 'skip', null, 'skipped'); continue; }
+    add(task.id, 'owner', seen.owner, slot.owner);
+    // Nothing moved, so odd dates in Jira stay as somebody typed them.
+    if (!pushed.has(task.id) && slot.start === task.start && slot.end === task.end) continue;
+    if (seen.start !== null) add(task.id, 'start', seen.start, slot.start);
+    if (seen.end !== null) add(task.id, 'end', seen.end, slot.end);
+  }
+  for (const id of record.chosen.options) {
+    const change = everyOption(record).find((o) => o.id === id)?.change;
+    if (change?.kind === 'overlap') add(change.task, 'link', change.before, null);
+  }
+  return edits;
+}
+
+/** Who agreed to what, for one task's comment and for the record. */
+export function agreements(record: RescueRecord, names: Names, task?: TaskId): string[] {
+  return everyOption(record).filter((o) => record.chosen?.options.includes(o.id) && (!task || tasksIn(o.change).includes(task))).flatMap((o) =>
+    record.answers.filter((a) => (a.verdict === 'yes' && a.option === o.id) || (a.verdict === 'counter' && a.offer.id === o.id))
+      .map((a) => `${names.person(a.person)} agreed on ${a.at.slice(0, 10)}: ${changeText(o.change, names)}${a.verdict === 'counter' ? ' (their own offer)' : ''}`));
+}
+
+export function displacedBy(repair: Repair, plan: Plan): Displaced[] {
+  return plan.tasks.filter((t) => t.project !== plan.goal.project && t.status !== 'done').flatMap((t) => {
+    const slot = repair.schedule[t.id];
+    return slot && !slot.skipped && slot.end > t.end ? [{ repair: repair.id, task: t.id, title: t.title, project: t.project, owner: slot.owner, from: { start: t.start, end: t.end }, to: { start: slot.start, end: slot.end } }] : [];
+  });
+}
+
+export const slipText = (slip: Slip, names: Names) => `${names.task(slip.task)} is ${daysText(slip.days)} late${slip.reason ? ` (${clean(slip.reason)})` : ''}`;
