@@ -63,6 +63,8 @@ export interface RescueRecord extends Omit<Rescue, 'log'> {
   /** `tasks` says what an entry is about, so it can be kept from people who may not see those tasks. */
   log: { at: string; who: PersonId | 'plan-b'; text: string; tasks?: TaskId[] }[];
   facts: Record<TaskId, Fact>;
+  /** Tasks where the person who started this may not comment. The question is only in the panel there. */
+  quiet?: TaskId[];
   /** Options whose question is already on the task. */
   asked: string[];
   /** When people were last asked or reminded. */

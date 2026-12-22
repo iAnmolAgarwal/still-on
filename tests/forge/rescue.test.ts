@@ -29,7 +29,7 @@ describe('asking people', () => {
     await ok('forgetOption', l.as('ben'), { task: 'KET-2', option: l.options.print.id });
     await ok('recordOption', l.as('ben'), { task: 'KET-2', change: { kind: 'shorten', task: 'KET-2', days: 2 }, hurt: 1, loses: 'Thinner paper', how: 'Use the digital press.' });
     await asking(l);
-    expect(l.jira.comments('KET-2')[0]).toContain('in 2 working days less? How: Use the digital press. What it costs: Thinner paper');
+    expect((await ok('readTask', l.as('ben'), { task: 'KET-2' })).question!.option).toMatchObject({ how: 'Use the digital press.', loses: 'Thinner paper' });
   });
 
   it('reminds people at most once an hour, and says how long to wait', async () => {
@@ -42,7 +42,7 @@ describe('asking people', () => {
     const replies = await Promise.all([handle('remind', l.as('boss'), asked), handle('remind', l.as('boss'), asked)]);
     expect(replies.filter((r) => r.ok)).toHaveLength(1);
     expect(l.jira.comments('KET-2')).toHaveLength(2);
-    expect(l.jira.comments('KET-2')[1]).toContain('A reminder. Could');
+    expect(l.jira.comments('KET-2')[1]).toContain('here is a friendly reminder: could');
   });
 
   it('does not start a second rescue over a running one', async () => {
@@ -223,7 +223,7 @@ describe('one rescue at a time', () => {
     const id = won[0]!.ok && won[0]!.data.rescue.id;
     expect(replies.find((r) => !r.ok)).toMatchObject({ problem: { code: expect.stringMatching(/stale|bad-input/) } });
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).rescue).toMatchObject({ id, stage: 'asking' });
-    expect(l.jira.comments('KET-2').filter((c) => c.includes('Could'))).toHaveLength(comments);
+    expect(l.jira.comments('KET-2').filter((c) => c.includes('could'))).toHaveLength(comments);
     expect(new Set([...l.store.data.keys()].filter((k) => k.startsWith('rescue-head:'))).size).toBe(comments);
   };
 

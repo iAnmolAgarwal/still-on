@@ -173,7 +173,7 @@ export async function searchTasks(caller: Caller, as: As, jql: string, limit: nu
   return { tasks, more: Boolean(nextPageToken) };
 }
 
-export type Permission = 'BROWSE_PROJECTS' | 'CREATE_ISSUES' | 'EDIT_ISSUES' | 'SCHEDULE_ISSUES' | 'ASSIGN_ISSUES' | 'LINK_ISSUES' | 'DELETE_ISSUES' | 'TRANSITION_ISSUES';
+export type Permission = 'BROWSE_PROJECTS' | 'CREATE_ISSUES' | 'EDIT_ISSUES' | 'SCHEDULE_ISSUES' | 'ASSIGN_ISSUES' | 'LINK_ISSUES' | 'DELETE_ISSUES' | 'TRANSITION_ISSUES' | 'ADD_COMMENTS';
 export async function myPermissions(caller: Caller, projectKey: string, names: Permission[]): Promise<Set<Permission>> {
   try {
     const reply = await ask(caller, 'user', 'GET', `${path`/rest/api/3/mypermissions?projectKey=${projectKey}`}&permissions=${names.join(',')}` as Path);

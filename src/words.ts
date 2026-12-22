@@ -10,12 +10,13 @@ export function clean(text: unknown, most = 200): string {
 
 export const daysText = (n: number) => `${n} working ${n === 1 ? 'day' : 'days'}`;
 
-export interface Names { task(id: TaskId): string; person(id: PersonId | null): string }
+export interface Names { /** With its key. */ task(id: TaskId): string; title(id: TaskId): string; person(id: PersonId | null): string }
 export function namesFrom(plan: Pick<Plan, 'tasks' | 'people'>): Names {
   const tasks = new Map(plan.tasks.map((t) => [t.id, clean(t.title, 80)]));
   const people = new Map(plan.people.map((p: Person) => [p.id, clean(p.name, 60)]));
   return {
     task: (id) => (tasks.has(id) ? `${id} "${tasks.get(id)}"` : id),
+    title: (id) => (tasks.has(id) ? `"${tasks.get(id)}"` : 'this task'),
     person: (id) => (id ? people.get(id) ?? 'someone' : 'nobody'),
   };
 }
@@ -35,25 +36,30 @@ export function changeText(change: Change, names: Names): string {
 /** The change with the owner's own words for how it would be done. */
 export const optionText = (option: Option, names: Names) => (option.how ? `${changeText(option.change, names)} ("${clean(option.how)}")` : changeText(option.change, names));
 
-/** The same change as a question to the people who would carry it. */
-export function questionText(option: Option, names: Names): string {
-  const { change } = option;
-  const task = names.task(change.task);
-  const question = {
-    shorten: () => `Could ${task} be done in ${daysText((change as { days: number }).days)} less?`,
-    skip: () => `Could we skip ${task} this time?`,
-    handover: () => `Could ${names.person((change as { to: string }).to)} take over ${task}?`,
-    overlap: () => `Could ${task} start while ${names.task((change as { before: string }).before)} is still running?`,
-    later: () => `Could ${task} wait ${daysText((change as { days: number }).days)}?`,
-  }[change.kind]();
-  return [question, option.how && `How: ${clean(option.how)}.`, option.loses && `What it costs: ${clean(option.loses)}`].filter(Boolean).join(' ').replace(/([.!?])\./g, '$1');
+/** "15 January 2027". Comments are read by people, so dates look the way people write them. */
+export const longDay = (day: string) => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day}T00:00:00Z`));
+export const longDays = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, longDay);
+export const list = (words: string[]) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** The change as a question on its own task. Everybody who sees the task reads it, so it names no other task. */
+export function questionText({ change }: Option, names: Names): string {
+  const task = names.title(change.task);
+  switch (change.kind) {
+    case 'shorten': return `could ${task} be done in ${daysText(change.days)} less?`;
+    case 'skip': return `could we skip ${task} this time?`;
+    case 'handover': return `could ${names.person(change.to)} take over ${task}?`;
+    case 'overlap': return `could ${task} start before the work it waits for is finished?`;
+    case 'later': return `could ${task} wait ${daysText(change.days)}?`;
+  }
 }
 
 const FIELD = { start: 'Start date', end: 'Due date', owner: 'Assignee', skip: 'Skipped', link: 'Waits for' } as const;
-export function editText(edit: TaskEdit, names: Names): string {
+/** With `alone`, for a comment on the task itself: the other end of a link stays unnamed. */
+export function editText(edit: TaskEdit, names: Names, alone = false): string {
   if (edit.field === 'skip') return edit.to ? 'Marked as skipped' : 'No longer skipped';
+  if (edit.field === 'link' && alone) return edit.to ? 'Waits for the task before it again' : 'No longer waits for one of the tasks before it';
   if (edit.field === 'link') return edit.to ? `Waits for ${names.task(edit.to)} again` : `No longer waits for ${names.task(edit.from!)}`;
-  const say = (v: string | null) => (v === null ? 'empty' : edit.field === 'owner' ? names.person(v) : v);
+  const say = (v: string | null) => (v === null ? 'empty' : edit.field === 'owner' ? names.person(v) : longDay(v));
   return `${FIELD[edit.field]}: ${say(edit.from)} → ${say(edit.to)}`;
 }
 

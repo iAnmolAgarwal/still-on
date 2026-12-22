@@ -18,7 +18,7 @@ export interface Issue {
 export interface Project { key: string; name: string; startField: boolean; dueField: boolean; labelsField: boolean; required: string[]; /** Real Jira's edit call ignores screens. With this it refuses fields that aren't on one. */ strictEdit: boolean; lead: string | null; hiddenFrom: Set<string>; cant: Map<string, Set<string>> }
 export interface Seed { summary?: string; status?: Status; assignee?: string | null; due?: string | null; start?: string | null; blockedBy?: string[]; components?: string[]; type?: string; resolved?: string; startedAt?: string; properties?: Record<string, any> }
 
-const ALL = ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'SCHEDULE_ISSUES', 'ASSIGN_ISSUES', 'LINK_ISSUES', 'DELETE_ISSUES', 'TRANSITION_ISSUES'];
+const ALL = ['BROWSE_PROJECTS', 'CREATE_ISSUES', 'EDIT_ISSUES', 'SCHEDULE_ISSUES', 'ASSIGN_ISSUES', 'LINK_ISSUES', 'DELETE_ISSUES', 'TRANSITION_ISSUES', 'ADD_COMMENTS'];
 
 export class FakeJira {
   issues = new Map<string, Issue>();

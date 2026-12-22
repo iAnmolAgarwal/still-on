@@ -14,10 +14,10 @@ import {
   addTo, flip, forgetRescue, plansIn, plansWatching, readOptions, readRescue, takePlace,
   writeOptions, writePlanRecord, writeRescue, type PlanRecord, type RescueRecord, type TaskEdit,
 } from './records';
-import { agreements, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, recalculate, slipText, upToDate, waitingFor } from './rescue';
+import { agreedHere, allSlips, catchUp, changedTasks, displacedBy, editsFor, everyOption, mergeOptions, recalculate, slipText, upToDate, waitingFor } from './rescue';
 import { explain, JiraRefused, stop, Stop } from './trouble';
 import { answerIn, changeIn, dayFrom, optionIn, slipIn, textIn, whoToAsk } from './valid';
-import { changeText, clean, daysText, doc, editText, mention, namesFrom, optionText, questionText, say } from './words';
+import { changeText, clean, doc, editText, list, longDay, mention, namesFrom, optionText, questionText, say } from './words';
 import { checkPermissions, conflictText, putBack, undoAll, writeAll } from './write';
 
 type Handler<C extends Call> = (caller: Caller, asked: any) => Promise<Api[C]['reply']>;
@@ -183,7 +183,7 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
   const slip = slipIn(asked.slip, plan);
   const at = now().toISOString();
   const slips = allSlips(view, slip);
-  const options = await optionsFor(caller, view, plan, slips);
+  const [options, quiet] = await Promise.all([optionsFor(caller, view, plan, slips), mayNotComment(caller, [...view.tasks.values()].filter((t) => t.status !== 'done'))]);
   const result = inWords(view, () => solve(plan, slips, options, []));
   if (result.kind === 'on-track') throw stop('bad-input', 'The date still holds with this delay, so there is nothing to ask anybody.');
   const chosen = result.kind === 'plans' ? result.repairs.find((r) => r.id === asked.repair) : undefined;
@@ -203,7 +203,7 @@ const startRescue: Handler<'startRescue'> = async (caller, asked) => {
       { at, who: caller.person, tasks: [slip.task], text: `${slipText(slip, names)}.` },
       { at, who: caller.person, tasks: chosen.options.flatMap((id) => tasksIn(options.find((o) => o.id === id)!.change)), text: `Asked for: ${options.filter((o) => chosen.options.includes(o.id)).map((o) => optionText(o, names)).join('; ')}.` },
     ],
-    facts: factsOf(view), asked: [], edits: [], told: [],
+    facts: factsOf(view), ...(quiet.length ? { quiet } : {}), asked: [], edits: [], told: [],
   };
   // Its id is new, so nobody can have written this version before. Nobody can find it either until it has its place.
   const written = (await writeRescue(store, record, now().getTime()))!;
@@ -229,21 +229,32 @@ async function askPeople(caller: Caller, plan: Plan, record: RescueRecord): Prom
   const open = everyOption(record).filter((o) => !record.asked.includes(o.id) && waiting.some((w) => w.option === o.id));
   if (!open.length) return record;
   // Marked as asked before posting: after a crash a comment can be missing, but never be there twice.
-  const next = { ...record, asked: [...record.asked, ...open.map((o) => o.id)], nudgedAt: caller.world.now().getTime(), version: record.version + 1 };
+  const now = caller.world.now();
+  const quiet = [...new Set(open.map((o) => o.change.task))].filter((k) => record.quiet?.includes(k));
+  const log = quiet.length ? [...record.log, { at: now.toISOString(), who: 'plan-b' as const, tasks: quiet, text: `There is no comment on ${quiet.join(', ')}, because the person who started this may not comment there. The question is in the Still On panel on the task.` }] : record.log;
+  const next = { ...record, log, asked: [...record.asked, ...open.map((o) => o.id)], nudgedAt: now.getTime(), version: record.version + 1 };
   const written = await writeRescue(caller.world.store, next, next.nudgedAt);
   if (!written) return (await readRescue(caller.world.store, record.id))!;
   await postQuestions(caller, plan, record, open, '');
   return written;
 }
 
+/** Still On writes comments as itself, but only where the person it does that for may comment, too. */
+async function mayNotComment(caller: Caller, tasks: (Seen | undefined)[]): Promise<TaskId[]> {
+  const known = tasks.filter((t): t is Seen => !!t);
+  return (await lacking(caller, new Map([['ADD_COMMENTS' as const, known]]))).flatMap((row) => row.tasks.map((t) => t.key));
+}
+
+/** Everybody who can open the task reads these, so they say nothing about other tasks. The rest is in Still On, which knows who may see what. */
 async function postQuestions(caller: Caller, plan: Plan, record: RescueRecord, options: Option[], lead: string) {
   const names = namesFrom(plan);
   const waiting = waitingFor(record);
-  await few(options, async (option) => {
+  await few(options.filter((o) => !record.quiet?.includes(o.change.task)), async (option) => {
     const who = waiting.filter((w) => w.option === option.id).map((w) => w.person).flatMap((p, i) => [...(i ? [say(', ')] : []), mention(p, names.person(p))]);
+    const late = record.slip.task === option.change.task ? 'It is' : 'Another task is';
     await comment(caller, option.change.task, `ask:${record.id}:${option.id}`, doc(
-      [...who, say(`: ${lead}${questionText(option, names)}`)],
-      [say(`Why: ${record.slip.task === option.change.task ? 'this task' : names.task(record.slip.task)} is ${daysText(record.slip.days)} late, and "${clean(plan.goal.title, 80)}" has to happen on ${plan.goal.date}. Answer in the Still On panel on this task. Nothing changes until everybody has agreed.`)],
+      [...who, say(`, ${lead}${questionText(option, names)} ${late} running late, and this would help us still make ${longDay(plan.goal.date)}.`)],
+      [say('Please answer in the Still On panel on this task. Nothing changes until everybody has agreed.')],
     )).catch(() => undefined);
   });
 }
@@ -267,7 +278,7 @@ const remind: Handler<'remind'> = async (caller, asked) => {
   // Written first, so two people pressing the button at once send one reminder.
   const next = await advance(caller, view, { ...record, asked: [...new Set([...record.asked, ...open.map((o) => o.id)])], nudgedAt: now, log: [...record.log, { at: new Date(now).toISOString(), who: caller.person, text: `Reminded ${show.repair(record.chosen!).toAsk.map((p) => names.person(p)).join(', ') || `${people.length} people`}.` }] });
   const known = (o: Option) => record.asked.includes(o.id);
-  await postQuestions(caller, plan, next, open.filter(known), 'A reminder. ');
+  await postQuestions(caller, plan, next, open.filter(known), 'here is a friendly reminder: ');
   await postQuestions(caller, plan, next, open.filter((o) => !known(o)), '');
   return hider(view, everyOption(next)).rescue(next);
 };
@@ -484,24 +495,27 @@ async function finishSave(caller: Caller, view: View, record: RescueRecord, agai
   // Finishing somebody else's save writes to Jira, so looking is not enough.
   if ((todo.length || !record.record?.pageUrl) && (!again || view.may.has('EDIT_ISSUES'))) {
     const told: TaskId[] = [];
-    await few(todo, async (task) => {
+    // The save is done, so trouble with a comment may not make it look failed.
+    const quiet = await mayNotComment(caller, todo.map((k) => view.tasks.get(k))).catch(() => todo);
+    const open = todo.filter((k) => !quiet.includes(k));
+    await few(open, async (task) => {
       if (again && await hasComment(caller, task, `saved:${record.id}`).catch(() => true)) { told.push(task); return; }
-      const own = agreements(record, names, task);
-      const others = agreements(record, names).filter((a) => !own.includes(a));
-      const reason = own.length ? own : [`Moved because ${slipText(record.slip, names)}.`, ...others];
+      const who = agreedHere(record, names, task);
       await comment(caller, task, `saved:${record.id}`, doc(
-        [say(`Still On saved an agreed change, so "${clean(plan.goal.title, 80)}" can still happen on ${plan.goal.date}.`)],
-        record.edits.filter((e) => e.task === task).map((e) => editText(e, names)), reason,
+        [say(`Everybody agreed, so Still On has updated this task. ${longDay(plan.goal.date)} is still on.`)],
+        record.edits.filter((e) => e.task === task).map((e) => editText(e, names, true)),
+        [say(`${who.length ? `${list(who)} agreed to change this task.` : 'This task moved because another part of the plan changed.'} You can see the whole plan in Still On.`)],
       )).then(() => told.push(task), () => undefined);
     });
     const page = record.record?.pageUrl ? null : await recordPage(caller, view, record, plan, names);
     if (page && 'why' in page) note = page.why;
-    const silent = todo.filter((k) => !told.includes(k));
+    const silent = open.filter((k) => !told.includes(k));
     const news: { text: string; tasks?: TaskId[] }[] = [
       ...(silent.length ? [{ text: `Jira didn't take the comment on ${silent.join(', ')}.`, tasks: silent }] : []),
-      ...(page && 'why' in page && !record.log.some((l) => l.text === page.why) ? [{ text: page.why }] : []),
+      ...(quiet.length ? [{ text: `There is no comment on ${quiet.join(', ')}, because the person who saved may not comment there.`, tasks: quiet }] : []),
+      ...(page && 'why' in page ? [{ text: page.why }] : []),
       ...(page && 'url' in page ? [{ text: 'Wrote down the decision in Confluence.' }] : []),
-    ];
+    ].filter((n) => !record.log.some((l) => l.text === n.text));
     if (told.length || news.length) {
       const now = caller.world.now();
       const at = now.toISOString();
@@ -537,8 +551,11 @@ const undo: Handler<'undo'> = async (caller, asked) => {
     ...rest, stage: 'undone',
     log: [...mine.log, { at, who: caller.person, tasks: kept, text: conflicts.length ? `Undid the save. Left alone, because somebody changed it since: ${conflicts.map((c) => `${c.task} (${c.field})`).join(', ')}.` : 'Undid the save. Jira is as it was before.' }],
   });
-  await few([...new Set(record.edits.map((e) => e.task))], (task) => comment(caller, task, `undone:${record.id}`, doc(
-    [say('Still On undid the saved change.')], record.edits.filter((e) => e.task === task && !conflicts.some((c) => c.task === e.task && c.field === e.field)).map((e) => editText(flip(e), names)),
+  const back = record.edits.filter((e) => !conflicts.some((c) => c.task === e.task && c.field === e.field));
+  const tasks = [...new Set(back.map((e) => e.task))];
+  const quiet = await mayNotComment(caller, tasks.map((k) => view.tasks.get(k))).catch(() => tasks);
+  await few(tasks.filter((k) => !quiet.includes(k)), (task) => comment(caller, task, `undone:${record.id}`, doc(
+    [say('The change that Still On had saved was undone, so this task is back to how it was.')], back.filter((e) => e.task === task).map((e) => editText(flip(e), names, true)),
   )).catch(() => undefined));
   return { rescue: hider(view, everyOption(undone)).rescue(undone), conflicts };
 };

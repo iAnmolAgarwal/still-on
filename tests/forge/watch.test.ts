@@ -13,7 +13,7 @@ describe('noticing in the background', () => {
     expect(await onIssueChange(app(l), moved('KET-1'))).toEqual(['KET-1']);
     expect(await onIssueChange(app(l), moved('KET-1'))).toEqual([]);
     expect(l.jira.comments('KET-1')).toHaveLength(1);
-    expect(l.jira.comments('KET-1')[0]).toContain('would finish on 2027-01-19, 2 working days after 2027-01-15');
+    expect(l.jira.comments('KET-1')[0]).toContain('That puts 15 January 2027 at risk.');
     expect(l.jira.get('KET-1').comments[0]!.author).toBe('app');
   });
 
@@ -42,7 +42,7 @@ describe('noticing in the background', () => {
     l.jira.get('KET-1').status = 'done';
     l.clock.now = Date.parse('2027-01-11T09:00:00Z');
     await daily(app(l));
-    expect(l.jira.comments('KET-2')[0]).toContain('is 2 working days late. It should have started on 2027-01-07');
+    expect(l.jira.comments('KET-2')[0]).toContain('is 2 working days late. It should have started on 7 January 2027');
     l.jira.links.push({ id: '1', blocker: 'KET-4', blocked: 'KET-2' });
     await expect(daily(app(l))).resolves.toBeUndefined();
   });

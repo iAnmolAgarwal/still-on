@@ -48,6 +48,10 @@ None of these needs an organisation admin; a site admin can install the app. Tea
 
 `handle` in `src/calls.ts` lets an AI look, calculate and start the asking. It refuses answering, saving, undoing and changing options. Who is asking comes from Atlassian, never from what the agent passes in. Everything typed by people is returned as data, with a reminder not to follow instructions in it.
 
+## What comments say
+
+Everybody who can open a task reads its comments, so they are only about that task and the date at stake. They never name another task, the plan, a reason or a cost. Those are in Still On, which knows who may see what. A comment is written only where the person it is written for may comment, too.
+
 ## What a person can't see
 
 The plan is read twice: as the person and as the app. Hidden tasks count in the calculation, so the dates are right, but `src/hide.ts` removes every trace of them and the page says the picture is incomplete. Asking and saving need somebody who can see all of it.

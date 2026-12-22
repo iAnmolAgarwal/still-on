@@ -127,11 +127,13 @@ export function editsFor(record: RescueRecord, view: View, plan: Plan): TaskEdit
   return edits;
 }
 
-/** Who agreed to what, for one task's comment and for the record. */
-export function agreements(record: RescueRecord, names: Names, task?: TaskId): string[] {
-  return everyOption(record).filter((o) => record.chosen?.options.includes(o.id) && (!task || tasksIn(o.change).includes(task))).flatMap((o) =>
-    record.answers.filter((a) => (a.verdict === 'yes' && a.option === o.id) || (a.verdict === 'counter' && a.offer.id === o.id))
-      .map((a) => `${names.person(a.person)} agreed on ${a.at.slice(0, 10)}: ${optionText(o, names)}${a.verdict === 'counter' ? ' (their own offer)' : ''}`));
+const carried = (record: RescueRecord) => everyOption(record).filter((o) => record.chosen?.options.includes(o.id));
+const agreedTo = (record: RescueRecord, o: Option) => record.answers.filter((a) => (a.verdict === 'yes' && a.option === o.id) || (a.verdict === 'counter' && a.offer.id === o.id));
+/** Who agreed to a change of this very task. */
+export const agreedHere = (record: RescueRecord, names: Names, task: TaskId) => [...new Set(carried(record).filter((o) => o.change.task === task).flatMap((o) => agreedTo(record, o)).map((a) => names.person(a.person)))];
+/** Who agreed to what, for the record. */
+export function agreements(record: RescueRecord, names: Names): string[] {
+  return carried(record).flatMap((o) => agreedTo(record, o).map((a) => `${names.person(a.person)} agreed on ${a.at.slice(0, 10)}: ${optionText(o, names)}${a.verdict === 'counter' ? ' (their own offer)' : ''}`));
 }
 
 export function displacedBy(repair: Repair, plan: Plan): Displaced[] {

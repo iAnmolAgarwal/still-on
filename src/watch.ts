@@ -6,7 +6,7 @@ import { look, notice, toPlan } from './plan';
 import { path, type Caller, type World } from './ports';
 import { plansIn, plansWatching, readCurrent, readPlanRecord } from './records';
 import { JiraRefused, Stop } from './trouble';
-import { clean, daysText, doc, say } from './words';
+import { daysText, doc, longDay, longDays, say } from './words';
 
 /** Nobody is signed in when Jira sends an event, so everything is read as the app. */
 export function appCaller(world: World, projectKey: string | null = null): Caller {
@@ -34,7 +34,7 @@ export async function checkPlan(caller: Caller, id: string, only?: TaskId): Prom
       // Once per task and new date. Jira may deliver the same event twice, and the daily check sees it again.
       if (!(await store.claim(`told:${id}:${slip.task}:${seen.end ?? seen.start}`, true))) continue;
       await ask(caller, 'app', 'POST', path`/rest/api/3/issue/${slip.task}/comment`, {
-        body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${slip.reason ?? ''} As things stand, "${clean(plan.goal.title, 80)}" would finish on ${result.without.finish}, ${daysText(result.without.daysLate)} after ${plan.goal.date}.`)], [say('Open Still On in this project to see the cheapest way to still make the date.')]),
+        body: doc([say(`Still On noticed that this task is ${daysText(slip.days)} late. ${longDays(slip.reason ?? '')} That puts ${longDay(plan.goal.date)} at risk.`)], [say('Open Still On to see how you can still make it.')]),
         properties: [{ key: 'still-on', value: { tag: `late:${id}` } }],
       });
       told.push(slip.task);

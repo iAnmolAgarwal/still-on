@@ -30,8 +30,8 @@ describe('saving', () => {
     expect(l.jira.get('KET-2')).toMatchObject({ start: '2027-01-11', due: '2027-01-12' });
     expect(l.jira.get('KET-3')).toMatchObject({ start: '2027-01-13', due: '2027-01-14' });
     expect(edits.map((e) => `${e.task} ${e.field}`)).toEqual(['KET-1 end', 'KET-2 start']);
-    expect(l.jira.comments('KET-2').at(-1)).toContain('Ben agreed on 2027-01-04: KET-2 \\"Print brochures\\" takes 2 working days less');
-    expect(l.jira.comments('KET-1').at(-1)).toContain('Due date: 2027-01-06 → 2027-01-08');
+    expect(l.jira.comments('KET-2').at(-1)).toContain('Ben agreed to change this task.');
+    expect(l.jira.comments('KET-1').at(-1)).toContain('Due date: 6 January 2027 → 8 January 2027');
     expect(l.jira.comments('KET-3')).toHaveLength(0);
     expect(l.jira.pages).toMatchObject([{ spaceId: '56' }]);
     expect(rescue.record!.pageUrl).toBe('https://x.test/wiki/spaces/KET/pages/9');
