@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { handle } from '../../src/calls';
 import { allAgree, asking, launch, ok, problem, say, type Launch } from './launch';
+import { putBack } from '../../src/write';
 import { START, type Site } from './fake';
 
 const isPut = (key?: string) => (r: { method: string; path: string }) => r.method === 'PUT' && (!key || r.path.endsWith(key));
@@ -454,6 +455,34 @@ describe('a date that somebody had moved in Jira themselves', () => {
     await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
     expect((await ok('readPlan', l.as('boss'), { plan: l.plan })).noticed).toEqual(noticed);
   });
+});
+
+it('undoes what it can when a task that was linked has been deleted, and names the link', async () => {
+  const l = await launch();
+  const { rescue } = await say(l, await asking(l), 'ben', l.options.print.id, { verdict: 'no', reason: 'x' });
+  const all = await allAgree(l, rescue);
+  const { rescue: saved, edits } = await ok('save', l.as('boss'), { rescue: all.id, version: all.version });
+  expect(edits).toContainEqual({ task: 'KET-3', field: 'link', from: 'KET-2', to: null });
+  l.jira.issues.delete('KET-2');
+  l.jira.links = l.jira.links.filter((x) => x.blocker !== 'KET-2' && x.blocked !== 'KET-2');
+  const { rescue: undone, conflicts } = await ok('undo', l.as('boss'), { rescue: saved.id, version: saved.version });
+  expect(undone.stage).toBe('undone');
+  expect(conflicts).toContainEqual({ task: 'KET-3', field: 'link', expected: null, now: null });
+  expect(l.jira.get('KET-1').due).toBe('2027-01-06');
+});
+
+it('puts back a few tasks at a time, so a busy Jira is not asked everything at once', async () => {
+  const l = await launch();
+  const tasks = Array.from({ length: 20 }, (_, i) => `KET-${i + 10}`);
+  for (const key of tasks) l.jira.task(key, { due: '2027-01-21' });
+  const caller = l.as('boss');
+  const { http } = caller.world;
+  let open = 0;
+  let most = 0;
+  caller.world = { ...caller.world, http: async (r) => { if (r.method !== 'PUT') return http(r); most = Math.max(most, ++open); await new Promise((done) => setTimeout(done, 1)); const reply = await http(r); open -= 1; return reply; } };
+  expect(await putBack(caller, tasks.map((task) => ({ task, field: 'end', from: '2027-01-20', to: '2027-01-21' })))).toEqual([]);
+  expect(tasks.every((key) => l.jira.get(key).due === '2027-01-20')).toBe(true);
+  expect(most).toBeLessThanOrEqual(4);
 });
 
 it('undoes a save although the same save is asked for once more in the middle', async () => {

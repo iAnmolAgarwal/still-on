@@ -94,7 +94,8 @@ export async function putBack(caller: Caller, edits: TaskEdit[]): Promise<TaskEd
     const written = edits.filter((e) => valueNow(now.get(e.task), e) === e.to);
     if (!written.length) return [];
     const byTask = [...new Set(written.map((e) => e.task))];
-    await Promise.all(byTask.map((key) => send(patient, written.filter((e) => e.task === key).map(flip), now).catch(() => undefined)));
+    // One failure doesn't stop the others, and Jira isn't asked everything at once when it has trouble already.
+    await few(byTask, (key) => send(patient, written.filter((e) => e.task === key).map(flip), now).catch(() => undefined));
     const after = await readNow(patient, written);
     return written.filter((e) => valueNow(after.get(e.task), e) === e.to);
   } catch {
@@ -141,8 +142,13 @@ export const conflictText = (conflicts: Conflict[]) => {
 export async function undoAll(caller: Caller, edits: TaskEdit[]): Promise<Conflict[]> {
   const now = await readNow(caller, edits);
   const back = edits.map(flip);
-  const state = back.map((e) => ({ e, v: valueNow(now.get(e.task), e) }));
+  const linked = back.flatMap((e) => (e.field === 'link' && e.to ? [e.to] : []));
+  const there = new Set((await fetchTasks(caller, 'user', linked)).map((t) => t.key));
+  // A link to a task that is gone can't come back. That is reported like an edit somebody made.
+  const gone = (e: TaskEdit) => e.field === 'link' && !!e.to && !there.has(e.to);
+  const all = back.map((e) => ({ e, v: valueNow(now.get(e.task), e) }));
+  const state = all.filter(({ e }) => !gone(e));
   await checkPermissions(caller, state.filter(({ e, v }) => v === e.from).map(({ e }) => e), now, 'undone');
   await send(caller, state.filter(({ e, v }) => v === e.from).map(({ e }) => e), now);
-  return state.filter(({ e, v }) => v !== e.from && v !== e.to).map(({ e, v }) => conflictOf(e, v));
+  return [...state.filter(({ e, v }) => v !== e.from && v !== e.to), ...all.filter(({ e, v }) => gone(e) && v !== e.to)].map(({ e, v }) => conflictOf(e, v));
 }

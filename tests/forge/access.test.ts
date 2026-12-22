@@ -74,6 +74,19 @@ describe('keys and titles of hidden tasks', () => {
     expect(JSON.stringify(await ok('readTask', l.as('dan'), { task: 'KET-3' }))).not.toMatch(SECRET);
   });
 
+  it('stay out of a question that is about one of them, which can still be answered', async () => {
+    const l = await overlapped();
+    l.jira.get('KET-3').assignee = 'dan';
+    const rescue = await asking(l);
+    expect(rescue.chosen!.toAsk).toContain('dan');
+    const { question } = await ok('readTask', l.as('dan'), { task: 'KET-3' });
+    expect(question!.option.change).toEqual({ kind: 'overlap', task: 'KET-3', before: '' });
+    expect(JSON.stringify(question)).not.toMatch(SECRET);
+    const { rescue: next } = await say(l, question!.rescue, 'dan', question!.option.id, { verdict: 'yes' });
+    expect(JSON.stringify(next)).not.toMatch(SECRET);
+    expect((await now(l)).answers.map((a) => a.person)).toContain('dan');
+  });
+
   it('stay out of the preview, as the other end of a link and in what changed', async () => {
     const l = await overlapped();
     const rescue = await allAgree(l, await asking(l, { task: 'KET-1', days: 2 }));
